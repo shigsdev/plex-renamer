@@ -93,7 +93,7 @@ def fake(monkeypatch):
     monkeypatch.setenv("TMDB_API_KEY", "k")
     md = playlists.metadata
     state["tmdb_calls"] = []
-    monkeypatch.setattr(md, "tmdb_keyword_ids", lambda names: ([3335], []))
+    monkeypatch.setattr(md, "tmdb_keyword_ids", lambda names: ([3335], [], True))
 
     def ids_with(kids, media):
         state["tmdb_calls"].append(media)
@@ -143,13 +143,13 @@ def test_scan_groups_movies_and_tv_separately(fake):
     assert tv["e2"]["ticked"] is False and tv["e2"]["tier"] == "show"  # show TMDB tag fan-out
     assert [i["key"] for i in done["tv"]["items"]] == ["e2", "e1"]  # S01E04 before S02E37
     s = done["summary"]
-    assert (s["theme"], s["scanned"], s["matches"], s["tmdb"]) == ("Halloween", 5, 4, "ok")
+    assert (s["theme"], s["scanned"], s["matches"], s["tmdb"]) == ("Halloween", 6, 4, "ok")
 
 
 def test_scan_progress_events(fake):
     events = run("Halloween", ["1", "3"])
     progress = [e for e in events if "i" in e]
-    assert progress and progress[-1] == {"i": 5, "total": 5}
+    assert progress and progress[-1] == {"i": 6, "total": 6}  # 3 movies + 1 show + 2 episodes
 
 
 def test_scan_marks_existing_playlist_items(fake):
@@ -312,3 +312,41 @@ def test_undo_uses_newest_batch(fake, undo_dir):
     out = playlists.undo_last()
     assert out["log"] == "playlist-0002.json"
     assert fake["playlists"]["P"][1] == {"a"}
+
+
+def test_scan_tmdb_keyword_lookup_down_is_unavailable(fake, monkeypatch):
+    monkeypatch.setattr(playlists.metadata, "tmdb_keyword_ids",
+                        lambda names: ([], list(names), False))
+    done = run("Halloween", ["1"])[-1]
+    assert done["summary"]["tmdb"] == "unavailable"
+    assert fake["tmdb_calls"] == []
+
+
+def test_scan_sends_status_before_tmdb(fake):
+    events = run("Halloween", ["1"])
+    assert "status" in events[0]
+
+
+def test_scan_unexpected_error_is_reported(fake, monkeypatch):
+    monkeypatch.setenv("PLEX_TOKEN", "sekrit")
+
+    def broken(key, libtype, page_size=500):
+        raise ConnectionResetError("reset by peer, token=sekrit")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(playlists.plex_client, "iter_items", broken)
+    last = run("Halloween", ["1"])[-1]
+    assert "reset by peer" in last["error"] and "sekrit" not in last["error"]
+
+
+def test_apply_unexpected_error_still_logs(fake, undo_dir, monkeypatch):
+    real_add = playlists.plex_client.add_to_playlist
+
+    def flaky(name, keys):
+        if name == "Q":
+            raise OSError("socket closed")
+        return real_add(name, keys)
+
+    monkeypatch.setattr(playlists.plex_client, "add_to_playlist", flaky)
+    last = apply([{"name": "P", "keys": ["k1"]}, {"name": "Q", "keys": ["k2"]}])[-1]
+    assert last == {"error": "socket closed", "log": "playlist-0001.json"}

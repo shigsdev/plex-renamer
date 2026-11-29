@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from collections import defaultdict
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -24,6 +25,7 @@ from plex_client import PlexError
 
 UNDO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "undo_logs")
 _PROGRESS_EVERY = 200
+_undo_lock = threading.Lock()  # two quick Undo clicks must not race on one log
 
 
 def default_name(theme: str, kind: str, library_titles: list[str]) -> str:
@@ -36,14 +38,15 @@ def _tmdb_sets(theme: themes.Theme) -> tuple[str, set[int], set[int], list[str]]
         return "no key", set(), set(), []
     if not theme.tmdb_keywords:
         return "ok", set(), set(), []
-    kids, unresolved = metadata.tmdb_keyword_ids(theme.tmdb_keywords)
+    kids, unresolved, available = metadata.tmdb_keyword_ids(theme.tmdb_keywords)
+    status = "ok" if available else "unavailable"
     if not kids:
-        return "ok", set(), set(), unresolved
+        return status, set(), set(), unresolved
     movie_ids = metadata.tmdb_ids_with_keywords(kids, "movie")
     tv_ids = metadata.tmdb_ids_with_keywords(kids, "tv")
     if movie_ids is None or tv_ids is None:
-        return "unavailable", movie_ids or set(), tv_ids or set(), unresolved
-    return "ok", movie_ids, tv_ids, unresolved
+        status = "unavailable"
+    return status, movie_ids or set(), tv_ids or set(), unresolved
 
 
 def _group(name: str, cands: list[matching.Candidate]) -> dict:
@@ -73,6 +76,9 @@ def scan_stream(theme_name: str, library_keys: list[str]) -> Iterator[dict]:
         movie_libs = [lib for lib in chosen if lib["type"] == "movie"]
         show_libs = [lib for lib in chosen if lib["type"] == "show"]
 
+        # TMDB tag lookups can take a while for broad tags; say so before they start.
+        yield {"status": "Looking up TMDB tags…" if os.environ.get("TMDB_API_KEY")
+               else "Starting…"}
         tmdb, movie_ids, tv_ids, unresolved = _tmdb_sets(theme)
         fill_ids = tmdb == "ok" and bool(movie_ids or tv_ids)
         no_tmdb_id = 0
@@ -86,6 +92,7 @@ def scan_stream(theme_name: str, library_keys: list[str]) -> Iterator[dict]:
             return item
 
         total = (sum(plex_client.count(lib["key"], "movie") for lib in movie_libs)
+                 + sum(plex_client.count(lib["key"], "show") for lib in show_libs)
                  + sum(plex_client.count(lib["key"], "episode") for lib in show_libs))
         seen = 0
 
@@ -105,8 +112,11 @@ def scan_stream(theme_name: str, library_keys: list[str]) -> Iterator[dict]:
 
         episodes: list[matching.Candidate] = []
         for lib in show_libs:
-            shows = {s["key"]: with_tmdb_id(s, "tv")
-                     for s in plex_client.iter_items(lib["key"], "show")}
+            shows: dict[str, dict] = {}
+            for s in plex_client.iter_items(lib["key"], "show"):
+                shows[s["key"]] = with_tmdb_id(s, "tv")
+                if tick():
+                    yield {"i": seen, "total": total}
             by_show: dict[str, list[dict]] = defaultdict(list)
             for e in plex_client.iter_items(lib["key"], "episode"):
                 by_show[e["show_key"]].append(e)
@@ -128,6 +138,9 @@ def scan_stream(theme_name: str, library_keys: list[str]) -> Iterator[dict]:
                               matching.order_episodes(episodes))
     except PlexError as e:
         yield {"error": str(e)}
+        return
+    except Exception as e:  # noqa: BLE001 — never end the stream without saying why
+        yield {"error": plex_client.scrub(str(e)) or type(e).__name__}
         return
 
     yield {"done": True, "movies": movie_group, "tv": tv_group, "summary": {
@@ -184,9 +197,10 @@ def apply_stream(requests: list[dict]) -> Iterator[dict]:
                 added = len(keys)
             summary.append({"name": name, "added": added, "created": created})
             yield {"i": i, "total": total, "name": name}
-    except PlexError as e:
+    except Exception as e:  # noqa: BLE001 — PlexError or anything else mid-apply
         # Whatever already landed stays undoable.
-        yield {"error": str(e), "log": _write_log(entries)}
+        msg = str(e) if isinstance(e, PlexError) else plex_client.scrub(str(e))
+        yield {"error": msg or type(e).__name__, "log": _write_log(entries)}
         return
     yield {"done": True, "added": len(entries), "playlists": summary,
            "log": _write_log(entries)}
@@ -195,6 +209,11 @@ def apply_stream(requests: list[dict]) -> Iterator[dict]:
 def undo_last() -> dict | None:
     """Reverse the newest active playlist batch: remove exactly what it added,
     and delete a playlist only if this batch created it and it's now empty."""
+    with _undo_lock:
+        return _undo_newest()
+
+
+def _undo_newest() -> dict | None:
     logs = _log_paths()
     if not logs:
         return None

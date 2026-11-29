@@ -31,7 +31,8 @@ _APOS = "['’]?"
 def _pattern(word: str) -> re.Pattern:
     tokens = [t for t in re.split(r"[\s\-.]+", word.strip().lower()) if t]
     parts = [re.escape(t).replace("'", _APOS).replace("’", _APOS) for t in tokens]
-    return re.compile(r"(?<!\w)" + _SEP.join(parts) + r"(?!\w)", re.IGNORECASE)
+    # Plurals count ("witch" matches "witches"), longer words don't ("witchcraft").
+    return re.compile(r"(?<!\w)" + _SEP.join(parts) + r"(?:e?s)?(?!\w)", re.IGNORECASE)
 
 
 def find_words(text: str | None, words: list[str]) -> list[str]:

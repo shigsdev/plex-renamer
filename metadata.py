@@ -218,26 +218,28 @@ def _tmdb_keyword_id(name: str) -> int | None:
     return None
 
 
-def tmdb_keyword_ids(names: list[str]) -> tuple[list[int], list[str]]:
+def tmdb_keyword_ids(names: list[str]) -> tuple[list[int], list[str], bool]:
     """Resolve TMDB keyword names to IDs (exact name match only).
-    Returns (ids, names that didn't resolve)."""
+    Returns (ids, names that didn't resolve, whether TMDB answered every lookup)."""
     ids: list[int] = []
     unresolved: list[str] = []
+    available = True
     for name in names:
         try:
             kid = _tmdb_keyword_id(name)
         except _TmdbUnavailable:
-            kid = None
+            kid, available = None, False
         if kid is None:
             unresolved.append(name)
         elif kid not in ids:
             ids.append(kid)
-    return ids, unresolved
+    return ids, unresolved, available
 
 
 def tmdb_ids_with_keywords(keyword_ids: list[int], media: str) -> set[int] | None:
     """Every TMDB movie/tv ID tagged with ANY of ``keyword_ids``.
-    None means TMDB didn't answer, so callers can tell "down" from "no matches"."""
+    None means TMDB didn't answer (on any page), so callers can tell "down" from
+    "no matches" and never report a partial set as complete."""
     if not keyword_ids:
         return set()
     found: set[int] = set()
@@ -246,9 +248,7 @@ def tmdb_ids_with_keywords(keyword_ids: list[int], media: str) -> set[int] | Non
         data = _tmdb_get(f"/discover/{media}", with_keywords="|".join(map(str, keyword_ids)),
                          page=page)
         if data is None:
-            if page == 1:
-                return None
-            break
+            return None
         found.update(r["id"] for r in data.get("results") or [] if r.get("id") is not None)
         total = data.get("total_pages") or 1
         page += 1

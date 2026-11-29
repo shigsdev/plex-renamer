@@ -147,9 +147,24 @@ def test_keyword_ids_exact_match_only(monkeypatch):
     }
     monkeypatch.setattr(metadata, "_tmdb_get",
                         lambda path, **p: {"results": results.get(p["query"], [])})
-    ids, unresolved = metadata.tmdb_keyword_ids(["halloween", "spooky stuff"])
+    ids, unresolved, available = metadata.tmdb_keyword_ids(["halloween", "spooky stuff"])
     assert ids == [3335]
     assert unresolved == ["spooky stuff"]
+    assert available is True
+
+
+def test_keyword_ids_reports_tmdb_down(monkeypatch):
+    metadata._tmdb_keyword_id.cache_clear()
+    monkeypatch.setattr(metadata, "_tmdb_get", lambda path, **p: None)
+    assert metadata.tmdb_keyword_ids(["halloween"]) == ([], ["halloween"], False)
+
+
+def test_ids_with_keywords_partial_failure_is_none(monkeypatch):
+    def fake_get(path, **p):
+        return {"total_pages": 3, "results": [{"id": 1}]} if p["page"] == 1 else None
+
+    monkeypatch.setattr(metadata, "_tmdb_get", fake_get)
+    assert metadata.tmdb_ids_with_keywords([1], "movie") is None
 
 
 def test_ids_with_keywords_pages_and_ors(monkeypatch):

@@ -156,3 +156,11 @@ def test_candidate_to_dict():
     c = match_movie(movie(title="Pumpkin"), HALLOWEEN, set())
     d = c.to_dict()
     assert d["key"] == "1" and d["in_playlist"] is False and d["reasons"] == ['title: "pumpkin"']
+
+
+def test_find_words_plurals():
+    assert find_words("Three witches return", ["witch"]) == ["witch"]
+    assert find_words("Carving pumpkins", ["pumpkin"]) == ["pumpkin"]
+    assert find_words("New Year's Eves", ["new year's eve"]) == ["new year's eve"]
+    assert find_words("Pumpkinhead", ["pumpkin"]) == []
+    assert find_words("witchcraft", ["witch"]) == []

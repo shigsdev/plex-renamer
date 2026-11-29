@@ -68,7 +68,11 @@ async function streamNDJSON(url, body, onEvent) {
       onEvent(last);
     }
   }
-  return last || { error: "No response from the server." };
+  // A stream that stops without a final "done"/"error" line means the server hit
+  // something unexpected — say so instead of failing silently.
+  if (!last || !(last.done || last.error))
+    return { error: "The server stopped before finishing. Check the terminal running the app." };
+  return last;
 }
 
 /* ---- themes ---- */
@@ -151,7 +155,10 @@ $("#scan").addEventListener("click", async () => {
   let final;
   try {
     final = await streamNDJSON("/api/playlists/scan", { theme: $("#theme").value, libraries },
-      (ev) => { if ("i" in ev) showProgress(ev.i, ev.total, `Checked ${ev.i} of ${ev.total} items…`); });
+      (ev) => {
+        if (ev.status) showProgress(0, 0, ev.status);
+        else if ("i" in ev) showProgress(ev.i, ev.total, `Checked ${ev.i} of ${ev.total} items…`);
+      });
   } catch (e) {
     final = { error: e.message };
   }
@@ -300,8 +307,17 @@ $("#apply").addEventListener("click", async () => {
 
 /* ---- undo ---- */
 $("#undo").addEventListener("click", async () => {
-  const r = await fetch("/api/playlists/undo", { method: "POST" });
-  const data = await r.json();
+  // One click = one batch: block repeat clicks until this undo finishes.
+  $("#undo").disabled = true;
+  let r, data;
+  try {
+    r = await fetch("/api/playlists/undo", { method: "POST" });
+    data = await r.json().catch(() => ({ error: `Undo failed (${r.status}).` }));
+  } catch (e) {
+    r = { ok: false }; data = { error: e.message };
+  } finally {
+    $("#undo").disabled = false;
+  }
   if (!r.ok) { showBanner(data.error || "Undo failed.", data.error === "Nothing to undo." ? "ok" : "err"); return; }
   const del = data.deleted_playlists.length ? ` Deleted: ${data.deleted_playlists.join(", ")}.` : "";
   showBanner(`↩ Undone: removed ${data.removed} item(s).${del} Run the search again to refresh the list.`);

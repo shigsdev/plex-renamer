@@ -48,11 +48,13 @@ class FakePlaylist:
     def __init__(self, server, key, title, items):
         self.server, self.ratingKey, self.title, self._items = server, key, title, list(items)
         self.deleted = False
+        self.add_calls = []
 
     def items(self):
         return list(self._items)
 
     def addItems(self, items):
+        self.add_calls.append([i.ratingKey for i in items])
         self._items += items
 
     def removeItems(self, items):
@@ -72,11 +74,13 @@ class FakeServer:
 
     def fetchItems(self, ekey, **kw):
         keys = ekey.rsplit("/", 1)[-1].split(",")
-        return [self.items_by_key[int(k)] for k in keys]
+        # Real Plex doesn't promise request order; return it reversed.
+        return [self.items_by_key[int(k)] for k in reversed(keys)]
 
-    def fetchItem(self, key, **kw):
+    def fetchItem(self, ekey, **kw):
+        assert isinstance(ekey, str) and ekey.startswith("/playlists/"), ekey
         for p in self.playlists_by_title.values():
-            if p.ratingKey == int(key):
+            if p.ratingKey == int(ekey.rsplit("/", 1)[-1]):
                 return p
         raise plex_client.NotFound("nope")
 
@@ -185,3 +189,55 @@ def test_unconfigured_server_is_plex_error(monkeypatch):
     monkeypatch.setattr(plex_client, "_cached_server", None)
     with pytest.raises(PlexError, match="PLEX_URL"):
         plex_client.libraries()
+
+
+def test_fetch_keeps_requested_order(server):
+    plex_client.add_to_playlist("P", ["13", "11", "12"])
+    assert [i.ratingKey for i in server.playlists_by_title["P"].items()] == [13, 11, 12]
+
+
+def test_large_approval_is_added_in_chunks(server, monkeypatch):
+    monkeypatch.setattr(plex_client, "_ADD_CHUNK", 2)
+    for k in range(100, 105):
+        server.items_by_key[k] = mk_movie(k, f"M{k}")
+    plex_client.add_to_playlist("Big", [str(k) for k in range(100, 105)])
+    pl = server.playlists_by_title["Big"]
+    assert [i.ratingKey for i in pl.items()] == [100, 101, 102, 103, 104]
+    assert pl.add_calls == [[102, 103], [104]]  # created with the first chunk
+
+
+def test_remove_from_missing_playlist_is_noop(server):
+    plex_client.remove_from_playlist("12345", ["11"])  # must not raise
+
+
+def test_legacy_agent_guid_is_parsed(server):
+    legacy = NS(ratingKey=70, title="Old", year=1994, summary="", genres=[], guids=[],
+                guid="com.plexapp.agents.imdb://tt0111161?lang=en")
+    tvdb = NS(ratingKey=71, title="Show", year=2001, summary="", genres=[], guids=[],
+              guid="com.plexapp.agents.thetvdb://12345?lang=en")
+    tmdb = NS(ratingKey=72, title="New", year=2020, summary="", genres=[], guids=[],
+              guid="com.plexapp.agents.themoviedb://603?lang=en")
+    server.sections["1"].items = [legacy, tvdb, tmdb]
+    got = list(plex_client.iter_items("1", "movie"))
+    assert got[0]["guids"] == ["imdb://tt0111161"] and got[0]["tmdb_id"] is None
+    assert got[1]["guids"] == ["tvdb://12345"]
+    assert got[2]["tmdb_id"] == 603
+
+
+def test_listing_fields_do_not_trigger_plexapi_reloads():
+    import plexapi.base
+    assert {"guids", "guid", "genres", "summary", "year", "title", "index",
+            "parentIndex"} <= plexapi.base.USER_DONT_RELOAD_FOR_KEYS
+
+
+def test_item_conversion_errors_become_plex_error(server):
+    class Exploding:
+        ratingKey = 1
+
+        @property
+        def title(self):
+            raise ConnectionResetError("reload failed")
+
+    server.sections["1"].items = [Exploding()]
+    with pytest.raises(PlexError, match="reload failed"):
+        list(plex_client.iter_items("1", "movie"))
