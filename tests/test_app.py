@@ -479,3 +479,18 @@ def test_favicon_is_served(client):
     r = client.get("/static/favicon.ico")
     assert r.status_code == 200 and r.data[:4] == b"\x00\x00\x01\x00"  # ICO header
     r.close()
+
+
+@pytest.mark.parametrize("url", ["/", "/renamer", "/dedupe", "/music", "/playlists", "/logs"])
+def test_every_page_offers_svg_favicon_first(client, url):
+    # Like windesktopmgr: a sharp SVG for modern browsers, the .ico as fallback.
+    html = client.get(url).get_data(as_text=True)
+    svg = html.find('type="image/svg+xml" href="/static/favicon.svg"')
+    assert svg != -1 and svg < html.find("favicon.ico")
+
+
+def test_svg_favicon_is_served(client):
+    r = client.get("/static/favicon.svg")
+    assert r.status_code == 200 and r.mimetype == "image/svg+xml"
+    assert b"<svg" in r.data
+    r.close()

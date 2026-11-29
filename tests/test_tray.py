@@ -22,6 +22,24 @@ def test_icon_is_rgba_with_transparent_corner_and_solid_centre():
     assert img.getpixel((24, 24))[3] == 255
 
 
+def test_icon_svg_is_the_same_design():
+    import xml.etree.ElementTree as ET
+
+    svg = appicon.icon_svg()
+    root = ET.fromstring(svg)  # well-formed
+    ns = "{http://www.w3.org/2000/svg}"
+    assert root.tag == ns + "svg" and root.get("viewBox") == "0 0 32 32"
+    rect, tri = root.find(ns + "rect"), root.find(ns + "polygon")
+    assert rect.get("fill") == "#4f8cff" and tri.get("fill") == "#ffffff"
+
+
+def test_checked_in_svg_favicon_matches_appicon():
+    # scripts/build_icon.py writes it; re-run that after changing appicon.py.
+    path = os.path.join(os.path.dirname(tray.__file__), "static", "favicon.svg")
+    with open(path, encoding="utf-8") as f:
+        assert f.read() == appicon.icon_svg()
+
+
 def test_tab_url():
     assert tray.URL == "http://127.0.0.1:5055/"
     assert tray.tab_url() == tray.URL
