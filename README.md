@@ -22,8 +22,21 @@ only renames when you say so. Every applied batch is **reversible**.
 ## Quick start
 
 **Windows:** double-click `start.bat`. The first launch creates a virtual
-environment in `.venv` and installs the dependencies into it; later launches
-reuse it and open http://127.0.0.1:5055 in your browser.
+environment in `.venv` and installs the dependencies into it. The app then
+runs from a **system-tray icon** (no console window) and opens
+http://127.0.0.1:5055 in your browser. Click the tray icon to open the app
+again; right-click it to jump to a tab or **Quit**. If it is already running,
+`start.bat` just opens the browser. Output goes to `home-media.log`.
+
+**Start at login:** run this once (no admin needed). It registers a
+"HomeMediaManagement" scheduled task that starts the tray icon each time you
+log in:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File setup-startup.ps1
+```
+
+Remove it with the same command plus `-Remove`.
 
 **Manually** (any OS):
 
@@ -188,6 +201,8 @@ scanner.py    parsing + proposal building (pure logic; tested)
 metadata.py   optional TMDB air-date -> S##E## lookup
 apply.py      rename + undo-log engine (tested)
 app.py        Flask web UI (home page `/` = tab shell, home.js + embed.js)
+tray.py       system-tray launcher (pythonw); setup-startup.ps1 = start at login
+appicon.py    draws the tray icon / favicon (scripts/build_icon.py)
 rename_plex.py thin CLI over the same engine
 themes.py     themed-playlist themes (built-ins in themes.json + your themes.user.json)
 matching.py   theme matching rules for movies / TV (pure logic; tested)

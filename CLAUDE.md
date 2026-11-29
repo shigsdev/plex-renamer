@@ -106,6 +106,7 @@ Walk this after every change and record it in the SOP report (Phase 3).
 |---|---|
 | A setting read from `.env` | README `.env` section; never log it, return it, or send it to the browser |
 | A new page / tool | A tab in `templates/home.html` + `static/home.js`; `embed.js` in its `<head>`; a "← Home Media Management" link; README; Phase 6 browser check |
+| The tray (`tray.py`) or tabs | Keep `tray.TABS` equal to the tabs in `templates/home.html`; `appicon.py` change → re-run `scripts/build_icon.py` |
 | Anything that talks to Plex | Only through `plex_client.py`; errors through `PlexError` (token scrubbed); undo logged in `undo_logs/playlist-*.json` |
 | An outbound HTTP call | Through `metadata._http_json` (https only) or `plex_client`; tests mock it |
 | Rename / remove / quarantine logic | Undo log written and tested; never exercised on real media |

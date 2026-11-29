@@ -23,19 +23,19 @@ if errorlevel 1 goto pipfail
 echo.
 
 :run
-echo Starting Home Media Management at http://127.0.0.1:5055
-echo Using: %VENV_PY%
-echo (Keep this window open. Close it to stop the server.)
-echo.
+REM A .venv made before the tray existed lacks its libraries: add them.
+"%VENV_PY%" -c "import flask, pystray, PIL" >nul 2>&1
+if errorlevel 1 (
+  echo Installing new dependencies...
+  "%VENV_PY%" -m pip install --disable-pip-version-check -q -r requirements.txt
+  if errorlevel 1 goto pipfail
+)
 
-start "" http://127.0.0.1:5055
-"%VENV_PY%" app.py
-
-echo.
-echo The server has stopped. If it errored about a missing module, update the
-echo virtual environment's dependencies with:
-echo     "%VENV_PY%" -m pip install -r requirements.txt
-pause
+REM Run from the system tray with no console window (pythonw). If it is
+REM already running, tray.py just opens the browser. Right-click the tray
+REM icon and choose Quit to stop it. Output goes to home-media.log.
+echo Starting Home Media Management in the system tray (http://127.0.0.1:5055)
+start "" "%~dp0.venv\Scripts\pythonw.exe" "%~dp0tray.py" --open
 goto :eof
 
 :venvfail
