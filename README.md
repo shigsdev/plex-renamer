@@ -87,6 +87,18 @@ to `.env`** and fill in one of:
 `.env` can also set `MUSIC_DIR=C:\path\to\your\Music` to pre-fill the folder box
 on the Music Duplicates page.
 
+The **Themed Playlists** page talks to your Plex server, so it needs two more
+`.env` lines:
+
+```
+PLEX_URL=http://127.0.0.1:32400
+PLEX_TOKEN=your_plex_token
+```
+
+To find your token, follow Plex's support article "Finding an authentication
+token / X-Plex-Token". The token stays on your machine: it's never shown in
+the page, logged, or written to `undo_logs/`.
+
 Once a key is set, lookups run **automatically after every scan** (no button to
 click) and resolve two kinds of file to a real `S##E##`:
 
