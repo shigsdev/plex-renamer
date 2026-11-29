@@ -99,6 +99,11 @@ To find your token, follow Plex's support article "Finding an authentication
 token / X-Plex-Token". The token stays on your machine: it's never shown in
 the page, logged, or written to `undo_logs/`.
 
+Use `http://` with your server's name or LAN address (e.g.
+`http://mynas:32400`). An `https://` URL with that name fails with
+"certificate is not valid for …", because Plex's certificate is issued for a
+`*.plex.direct` address, not your server's own name.
+
 Once a key is set, lookups run **automatically after every scan** (no button to
 click) and resolve two kinds of file to a real `S##E##`:
 
