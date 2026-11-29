@@ -174,10 +174,29 @@ def test_lookup_by_absolute_returns_episode_name(client, monkeypatch):
 
 # ---- page render ----------------------------------------------------------
 
-def test_index_renders(client):
+TABS = [("renamer", "Renamer", "/renamer"), ("dedupe", "Video dupes", "/dedupe"),
+        ("music", "Music dupes", "/music"), ("playlists", "Playlists", "/playlists"),
+        ("logs", "Activity log", "/logs")]
+
+
+def test_home_is_tabbed_shell(client):
     html = client.get("/").get_data(as_text=True)
-    assert "Plex Renamer" in html
-    assert "window.PROVIDER" in html
+    assert "<title>Home Media Management</title>" in html
+    for tab, label, url in TABS:
+        assert f'data-tab="{tab}"' in html and label in html and f'data-src="{url}"' in html
+    assert "home.js" in html
+
+
+def test_renamer_moved(client):
+    html = client.get("/renamer").get_data(as_text=True)
+    assert "window.PROVIDER" in html and "Home Media Management — Renamer" in html
+
+
+@pytest.mark.parametrize("url", ["/renamer", "/dedupe", "/music", "/playlists", "/logs"])
+def test_tool_pages_embed_and_link_home(client, url):
+    html = client.get(url).get_data(as_text=True)
+    assert "embed.js" in html and 'href="/"' in html
+    assert "Plex Renamer" not in html
 
 
 def test_dedupe_page_renders(client):
@@ -347,11 +366,6 @@ def test_playlists_page_renders_without_secrets(client, monkeypatch):
     assert "Themed Playlists" in html
     assert "sekrit" not in html
     assert "32400" not in html
-
-
-def test_nav_links_to_playlists(client):
-    for page in ("/", "/dedupe", "/music", "/logs"):
-        assert 'href="/playlists"' in client.get(page).get_data(as_text=True), page
 
 
 def test_playlists_libraries_503_when_unconfigured(client, monkeypatch):

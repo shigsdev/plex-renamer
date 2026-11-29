@@ -1,4 +1,4 @@
-/* Plex Renamer — front-end. Vanilla JS, no build step.
+/* Renamer tab — front-end. Vanilla JS, no build step.
    Holds the scanned rows in memory; the user toggles approve / edits target
    names / bulk-approves a tier, then Apply POSTs the approved set.
    All dynamic content is built with createElement/textContent (never

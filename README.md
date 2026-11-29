@@ -1,6 +1,16 @@
-# plex-renamer
+# Home Media Management
 
-Normalize TV video filenames to Plex's `S##E##` convention, with an
+Tools for a home Plex library, on one page with a tab for each: **Renamer**,
+**Video dupes**, **Music dupes**, **Playlists** and **Activity log**. Open
+http://127.0.0.1:5055 and switch tabs freely: each tool loads the first time
+you open its tab and keeps running in the background while you look at
+another one (a scan isn't interrupted). Each tool also works on its own page
+(`/renamer`, `/dedupe`, `/music`, `/playlists`, `/logs`). The repository and
+code are still named `plex-renamer`.
+
+## Renamer (`/renamer`)
+
+The Renamer tab normalizes TV video filenames to Plex's `S##E##` convention, with an
 **interactive web UI** to review every change before it happens.
 
 Plex matches an episode to a series by finding a token like `S01E05`
@@ -177,7 +187,7 @@ python rename_plex.py --undo                         # revert the last batch
 scanner.py    parsing + proposal building (pure logic; tested)
 metadata.py   optional TMDB air-date -> S##E## lookup
 apply.py      rename + undo-log engine (tested)
-app.py        Flask web UI
+app.py        Flask web UI (home page `/` = tab shell, home.js + embed.js)
 rename_plex.py thin CLI over the same engine
 themes.py     themed-playlist themes (built-ins in themes.json + your themes.user.json)
 matching.py   theme matching rules for movies / TV (pure logic; tested)

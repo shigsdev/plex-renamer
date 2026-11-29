@@ -131,3 +131,21 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .badge { padding: 2px 8px; border-radius: 5px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
 .badge.high { background: var(--high); } .badge.medium { background: var(--medium); }
 .badge.guess { background: var(--guess); } .badge.skip { background: var(--skip); }
+
+/* ---- home page: one tab per tool, each tool in its own frame ---- */
+body.home { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+.homehead { padding: 14px 24px 0; border-bottom: 1px solid var(--line); background: var(--panel); }
+.tabs { display: flex; gap: 4px; margin-top: 10px; flex-wrap: wrap; }
+.tabs [role="tab"] { background: transparent; border: 1px solid transparent; border-bottom: 0;
+  border-radius: 6px 6px 0 0; color: var(--muted); padding: 8px 16px; margin-bottom: -1px; }
+.tabs [role="tab"]:hover { color: var(--txt); border-color: var(--line); }
+.tabs [role="tab"][aria-selected="true"] { background: var(--bg); color: var(--txt);
+  border-color: var(--line); font-weight: 600; }
+.frames { flex: 1; min-height: 0; position: relative; }
+.frames iframe { position: absolute; inset: 0; display: block; width: 100%; height: 100%;
+  border: 0; background: var(--bg); }
+/* Hidden tabs stay laid out (display:none would reset their scroll position);
+   they're just invisible, unclickable and inert. */
+.frames iframe[hidden] { display: block; visibility: hidden; pointer-events: none; }
+/* inside a tab, a tool page drops its own "← Home" link row */
+.embedded .nav { display: none; }

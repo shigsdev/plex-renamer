@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-app.py — Local web UI for reviewing and applying Plex episode renames.
+app.py — Home Media Management: local web UI (renamer, dupes, playlists, log).
 
 Run:
     pip install -r requirements.txt
@@ -42,7 +42,13 @@ app = Flask(__name__)
 
 
 @app.get("/")
-def index():
+def home():
+    """The tabbed front page: each tool lives in its own frame (home.js)."""
+    return render_template("home.html")
+
+
+@app.get("/renamer")
+def renamer_page():
     return render_template("index.html", has_key=metadata.have_key(),
                            provider=metadata.provider_name())
 

@@ -1,5 +1,5 @@
 @echo off
-REM Double-click to launch Plex Renamer and open it in your browser.
+REM Double-click to launch Home Media Management and open it in your browser.
 REM Runs inside a project-local virtual environment (.venv), creating it on
 REM first launch so dependencies never touch your global Python.
 cd /d "%~dp0"
@@ -23,7 +23,7 @@ if errorlevel 1 goto pipfail
 echo.
 
 :run
-echo Starting Plex Renamer at http://127.0.0.1:5055
+echo Starting Home Media Management at http://127.0.0.1:5055
 echo Using: %VENV_PY%
 echo (Keep this window open. Close it to stop the server.)
 echo.
