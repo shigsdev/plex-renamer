@@ -467,3 +467,15 @@ def test_run_options_debug_is_opt_in(monkeypatch):
     assert appmod.run_options() == {"host": "127.0.0.1", "port": 5055, "debug": False}
     monkeypatch.setenv("FLASK_DEBUG", "1")
     assert appmod.run_options()["debug"] is True
+
+
+@pytest.mark.parametrize("url", ["/", "/renamer", "/dedupe", "/music", "/playlists", "/logs"])
+def test_every_page_has_favicon(client, url):
+    html = client.get(url).get_data(as_text=True)
+    assert 'rel="icon"' in html and "favicon.ico" in html
+
+
+def test_favicon_is_served(client):
+    r = client.get("/static/favicon.ico")
+    assert r.status_code == 200 and r.data[:4] == b"\x00\x00\x01\x00"  # ICO header
+    r.close()
