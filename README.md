@@ -202,14 +202,24 @@ tests/        pytest (parser danger-zones + apply/undo)
 With the `.venv` activated (see Quick start):
 
 ```bash
-pip install -r requirements-dev.txt   # Flask + pytest + pytest-cov + ruff
-bash scripts/check.sh                  # the full local gate (lint + tests + coverage)
+pip install -r requirements-dev.txt   # Flask + pytest + ruff + bandit + pip-audit
+bash scripts/install_git_hooks.sh     # gitleaks secret scan before every commit
+bash scripts/run_all_gates.sh         # the full local gate — run before every commit
 ```
 
-`scripts/check.sh` mirrors CI exactly:
+`scripts/run_all_gates.sh` runs five gates and prints a "Gates:" block for the
+commit message:
 
-- **ruff** — lint (`ruff check .`)
-- **pytest** — full suite with an **80% coverage floor**
+- **ruff** — lint
+- **pytest** — full suite with an **80% coverage floor** (same as CI)
+- **bandit** — security scan of the app's code
+- **pip-audit** — known vulnerabilities in the dependencies
+- **gitleaks** — secrets in the working tree (install once with
+  `winget install Gitleaks.Gitleaks`)
+
+Flask's auto-reloading debug mode is off by default; set `FLASK_DEBUG=1` before
+`python app.py` while developing. Every change goes branch → PR → merge (see
+`CLAUDE.md`).
 
 Tests live in `tests/` and cover the parser danger-zones, the rename/undo engine
 (incl. the append-only master log), the metadata provider dispatch (HTTP mocked,
