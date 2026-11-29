@@ -135,3 +135,88 @@ def test_tvdb_absolute_match(monkeypatch):
     assert metadata.lookup_by_absolute("Garfield and Friends", 61) == \
         {"season": 2, "episode": 11, "provider": "tvdb"}
     assert metadata.lookup_by_absolute("Garfield and Friends", 99) is None
+
+
+# --- TMDB keyword tags (themed playlists) -----------------------------------
+
+def test_keyword_ids_exact_match_only(monkeypatch):
+    metadata._tmdb_keyword_id.cache_clear()
+    results = {
+        "halloween": [{"id": 3335, "name": "Halloween"}, {"id": 9, "name": "halloween party"}],
+        "spooky stuff": [{"id": 8, "name": "spooky"}],
+    }
+    monkeypatch.setattr(metadata, "_tmdb_get",
+                        lambda path, **p: {"results": results.get(p["query"], [])})
+    ids, unresolved = metadata.tmdb_keyword_ids(["halloween", "spooky stuff"])
+    assert ids == [3335]
+    assert unresolved == ["spooky stuff"]
+
+
+def test_ids_with_keywords_pages_and_ors(monkeypatch):
+    calls = []
+
+    def fake_get(path, **p):
+        calls.append((path, p))
+        page = p["page"]
+        return {"total_pages": 2, "results": [{"id": 10 * page}, {"id": 10 * page + 1}]}
+
+    monkeypatch.setattr(metadata, "_tmdb_get", fake_get)
+    assert metadata.tmdb_ids_with_keywords([1, 2], "movie") == {10, 11, 20, 21}
+    assert [c[0] for c in calls] == ["/discover/movie", "/discover/movie"]
+    assert calls[0][1]["with_keywords"] == "1|2"
+
+
+def test_ids_with_keywords_none_when_tmdb_down(monkeypatch):
+    monkeypatch.setattr(metadata, "_tmdb_get", lambda path, **p: None)
+    assert metadata.tmdb_ids_with_keywords([1], "tv") is None
+
+
+def test_ids_with_keywords_empty_list_is_empty_set(monkeypatch):
+    monkeypatch.setattr(metadata, "_tmdb_get", lambda path, **p: 1 / 0)
+    assert metadata.tmdb_ids_with_keywords([], "movie") == set()
+
+
+def test_tmdb_id_from_guids_direct_and_find_cached(tmp_path, monkeypatch):
+    cache = tmp_path / "cache" / "tmdb_find.json"
+    monkeypatch.setattr(metadata, "TMDB_FIND_CACHE", str(cache))
+    monkeypatch.setattr(metadata, "_find_cache", None)
+    calls = []
+
+    def fake_get(path, **p):
+        calls.append((path, p))
+        return {"movie_results": [{"id": 77}], "tv_results": []}
+
+    monkeypatch.setattr(metadata, "_tmdb_get", fake_get)
+    assert metadata.tmdb_id_from_guids(["tmdb://42", "imdb://tt1"], "movie") == 42
+    assert calls == []
+    assert metadata.tmdb_id_from_guids(["imdb://tt1"], "movie") == 77
+    assert calls == [("/find/tt1", {"external_source": "imdb_id"})]
+
+    monkeypatch.setattr(metadata, "_find_cache", None)  # force a reload from disk
+    assert metadata.tmdb_id_from_guids(["imdb://tt1"], "movie") == 77
+    assert len(calls) == 1
+    assert cache.exists()
+
+
+def test_tmdb_id_from_guids_tvdb_and_misses_cached(tmp_path, monkeypatch):
+    monkeypatch.setattr(metadata, "TMDB_FIND_CACHE", str(tmp_path / "f.json"))
+    monkeypatch.setattr(metadata, "_find_cache", None)
+    calls = []
+
+    def fake_get(path, **p):
+        calls.append(path)
+        return {"movie_results": [], "tv_results": []}
+
+    monkeypatch.setattr(metadata, "_tmdb_get", fake_get)
+    assert metadata.tmdb_id_from_guids(["tvdb://555"], "tv") is None
+    assert metadata.tmdb_id_from_guids(["tvdb://555"], "tv") is None
+    assert calls == ["/find/555"]
+    assert metadata.tmdb_id_from_guids([], "tv") is None
+
+
+def test_tmdb_id_from_guids_tmdb_down_not_cached(tmp_path, monkeypatch):
+    monkeypatch.setattr(metadata, "TMDB_FIND_CACHE", str(tmp_path / "f.json"))
+    monkeypatch.setattr(metadata, "_find_cache", None)
+    monkeypatch.setattr(metadata, "_tmdb_get", lambda path, **p: None)
+    assert metadata.tmdb_id_from_guids(["imdb://tt9"], "movie") is None
+    assert not (tmp_path / "f.json").exists()

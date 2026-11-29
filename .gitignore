@@ -20,3 +20,4 @@ server.log
 boot.log
 .playwright-mcp/
 themes.user.json
+cache/
