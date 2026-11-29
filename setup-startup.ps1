@@ -40,7 +40,7 @@ $Trigger   = New-ScheduledTaskTrigger -AtLogOn -User $User
 $Settings  = New-ScheduledTaskSettingsSet `
     -ExecutionTimeLimit (New-TimeSpan -Hours 0) `
     -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) `
-    -MultipleInstances IgnoreNew `
+    -MultipleInstances IgnoreNew -Priority 5 `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $Principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
 

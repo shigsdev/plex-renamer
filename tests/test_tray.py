@@ -7,6 +7,8 @@ import socket
 import sys
 from types import SimpleNamespace as NS
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import appicon  # noqa: E402
@@ -54,6 +56,7 @@ def test_ensure_streams_replaces_missing_streams(tmp_path, monkeypatch):
 
 
 def _no_server_start(monkeypatch):
+    monkeypatch.setattr(tray, "acquire_single_instance", lambda: True)
     started = []
     monkeypatch.setattr(tray, "start_server", lambda: started.append(1))
     return started
@@ -108,3 +111,57 @@ def test_menu_labels_and_actions():
     assert opened[-1] == tray.URL + "#logs"
     menu.items[3].action(None, None)
     assert quit_calls == [1]
+
+
+class FakeIcon:
+    created = []
+
+    def __init__(self, *a, **k):
+        FakeIcon.created.append(self)
+
+    def run(self):
+        pass
+
+
+def _fake_pystray(monkeypatch):
+    FakeIcon.created = []
+    mod = NS(Menu=FakeMenu, MenuItem=FakeItem, Icon=FakeIcon)
+    monkeypatch.setitem(sys.modules, "pystray", mod)
+
+
+def _first_launch(monkeypatch, *, comes_up=True):
+    opened, started = [], []
+    monkeypatch.setattr(tray, "acquire_single_instance", lambda: True)
+    monkeypatch.setattr(tray, "server_running", lambda *a, **k: False)
+    monkeypatch.setattr(tray, "ensure_streams", lambda *a, **k: None)
+    monkeypatch.setattr(tray, "start_server", lambda: started.append(1))
+    monkeypatch.setattr(tray, "wait_until_running", lambda *a, **k: comes_up)
+    monkeypatch.setattr(tray.webbrowser, "open", lambda url: opened.append(url))
+    _fake_pystray(monkeypatch)
+    return opened, started
+
+
+def test_first_launch_starts_server_then_icon(monkeypatch):
+    opened, started = _first_launch(monkeypatch)
+    assert tray.main(["--open"]) == 0
+    assert started == [1] and opened == [tray.URL] and len(FakeIcon.created) == 1
+
+
+def test_server_that_never_comes_up_exits_without_icon(monkeypatch):
+    opened, started = _first_launch(monkeypatch, comes_up=False)
+    assert tray.main(["--open"]) == 1  # non-zero so the logon task can restart it
+    assert started == [1] and opened == [] and FakeIcon.created == []
+
+
+def test_another_tray_starting_only_opens_browser(monkeypatch):
+    opened, started = _first_launch(monkeypatch)
+    monkeypatch.setattr(tray, "acquire_single_instance", lambda: False)
+    assert tray.main(["--open"]) == 0
+    assert started == [] and opened == [tray.URL] and FakeIcon.created == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows named mutex")
+def test_single_instance_mutex_refuses_second_holder():
+    name = rf"Local\HomeMediaManagementTest{os.getpid()}"
+    assert tray.acquire_single_instance(name) is True
+    assert tray.acquire_single_instance(name) is False
