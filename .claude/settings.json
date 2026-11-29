@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "_about": "Project-level Claude Code settings, committed (same as shigsdev/taskmanager). Per-user overrides go in .claude/settings.local.json (gitignored).",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "_about": "Auto-fix safe ruff rules (F/E/W/UP/I) on every .py edit, so lint issues are fixed at edit time instead of at gate time. Non-blocking (--exit-zero); gate 1 in scripts/run_all_gates.sh stays authoritative.",
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"${CLAUDE_PROJECT_DIR:-.}\" && P=.venv/Scripts/python.exe; [ -x \"$P\" ] || P=.venv/bin/python; [ -x \"$P\" ] || P=python; f=$(\"$P\" -c \"import sys,json; print(json.load(sys.stdin).get(\\\"tool_input\\\",{}).get(\\\"file_path\\\",\\\"\\\"))\") && case \"$f\" in *.py) \"$P\" -m ruff check --fix --select F,E,W,UP,I --exit-zero \"$f\" 2>&1 | tail -5 ;; esac || true"
+          }
+        ]
+      }
+    ]
+  }
+}
