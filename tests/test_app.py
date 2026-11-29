@@ -460,3 +460,10 @@ def test_playlists_undo_plex_error_is_502(client, monkeypatch):
     monkeypatch.setattr(playlists_mod, "undo_last", boom)
     r = client.post("/api/playlists/undo")
     assert (r.status_code, r.get_json()) == (502, {"error": "Plex went away"})
+
+
+def test_run_options_debug_is_opt_in(monkeypatch):
+    monkeypatch.delenv("FLASK_DEBUG", raising=False)
+    assert appmod.run_options() == {"host": "127.0.0.1", "port": 5055, "debug": False}
+    monkeypatch.setenv("FLASK_DEBUG", "1")
+    assert appmod.run_options()["debug"] is True

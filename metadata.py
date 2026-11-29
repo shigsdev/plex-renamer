@@ -94,11 +94,14 @@ def validate_episode(show_name: str, season: int, episode: int) -> dict | None:
 
 def _http_json(url: str, *, headers: dict | None = None,
                data: bytes | None = None) -> dict | None:
+    if not url.startswith("https://"):
+        return None  # only the TMDB/TVDB https APIs; never file:// or plain http
     req = urllib.request.Request(url, data=data, headers=headers or {})
     if data is not None and "Content-Type" not in (headers or {}):
         req.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(req, timeout=12) as resp:
+        # bandit B310 (url scheme) is safe here: https-only is checked above.
+        with urllib.request.urlopen(req, timeout=12) as resp:  # nosec B310
             return json.load(resp)
     except (urllib.error.URLError, json.JSONDecodeError, TimeoutError, ValueError):
         return None
