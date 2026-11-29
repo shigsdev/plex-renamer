@@ -77,3 +77,19 @@ def test_logs_page_renders():
     import app as appmod
     html = appmod.app.test_client().get("/logs").get_data(as_text=True)
     assert "Activity Log" in html
+
+
+def test_logs_lists_playlist_batches(tmp_path, monkeypatch):
+    d = str(tmp_path / "undo")
+    monkeypatch.setattr(logs_mod, "UNDO_DIR", d)
+    entry = {"playlist": "Halloween – Movies (M)", "playlist_key": "9", "created": True,
+             "key": "11", "title": "AC/DC: Live", "ts": "2026-11-28T10:00:00+00:00"}
+    _write(d, "playlist-0001.json", [entry])
+    _write(d, "playlist-0002.json.undone", [dict(entry, key="12")])
+
+    by_id = {b["id"]: b for b in logs_mod.read_logs()["batches"]}
+    b = by_id["playlist-0001.json"]
+    assert (b["type"], b["status"], b["count"], b["when"]) == (
+        "playlist", "active", 1, "2026-11-28T10:00:00+00:00")
+    assert b["entries"] == [{"from": "AC/DC: Live", "to": "Halloween – Movies (M)", "size": None}]
+    assert by_id["playlist-0002.json.undone"]["status"] == "undone"

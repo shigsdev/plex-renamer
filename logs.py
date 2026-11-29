@@ -35,17 +35,30 @@ def _classify(fname: str) -> tuple[str, str] | None:
         kind = "rename"
     elif fname.startswith("removed-"):
         kind = "removal"
+    elif fname.startswith("playlist-"):
+        kind = "playlist"
     else:
         return None
     if fname.endswith(".json"):
         status = "active"
     elif fname.endswith(".json.undone"):
-        status = "undone" if kind == "rename" else "restored"
+        status = "restored" if kind == "removal" else "undone"
     elif fname.endswith(".json.emptied"):
         status = "emptied"
     else:
         return None
     return kind, status
+
+
+def _entry(kind: str, e: dict) -> dict:
+    if kind == "playlist":
+        # title -> playlist name; these aren't paths, so no basename().
+        return {"from": e.get("title", ""), "to": e.get("playlist", ""), "size": None}
+    return {
+        "from": os.path.basename(e.get("from", "")),
+        "to": os.path.basename(e.get("to", "")),
+        "size": e.get("size"),
+    }
 
 
 def read_logs() -> dict:
@@ -71,11 +84,7 @@ def read_logs() -> dict:
                 "count": len(entries),
                 "size": size,
                 "when": _when(entries, path),
-                "entries": [{
-                    "from": os.path.basename(e.get("from", "")),
-                    "to": os.path.basename(e.get("to", "")),
-                    "size": e.get("size"),
-                } for e in entries],
+                "entries": [_entry(kind, e) for e in entries],
             })
     # newest first by id (rename-0007 > rename-0001), grouping is fine mixed
     batches.sort(key=lambda b: b["id"], reverse=True)

@@ -10,9 +10,11 @@ the same protocol as /api/music/scan and /api/apply.
 
 from __future__ import annotations
 
+import json
 import os
 from collections import defaultdict
 from collections.abc import Iterator
+from datetime import UTC, datetime
 
 import matching
 import metadata
@@ -132,3 +134,81 @@ def scan_stream(theme_name: str, library_keys: list[str]) -> Iterator[dict]:
         "theme": theme.name, "scanned": seen, "matches": len(movies) + len(episodes),
         "tmdb": tmdb, "unresolved_tags": unresolved, "no_tmdb_id": no_tmdb_id,
     }}
+
+
+# ---------------------------------------------------------------------------
+# Apply (create / update) + undo
+# ---------------------------------------------------------------------------
+
+def _log_paths(suffix: str = ".json") -> list[str]:
+    if not os.path.isdir(UNDO_DIR):
+        return []
+    return sorted((os.path.join(UNDO_DIR, f) for f in os.listdir(UNDO_DIR)
+                   if f.startswith("playlist-") and f.endswith(suffix)), reverse=True)
+
+
+def _write_log(entries: list[dict]) -> str | None:
+    if not entries:
+        return None
+    os.makedirs(UNDO_DIR, exist_ok=True)
+    n = 1 + len([f for f in os.listdir(UNDO_DIR) if f.startswith("playlist-")])
+    name = f"playlist-{n:04d}.json"
+    with open(os.path.join(UNDO_DIR, name), "w", encoding="utf-8") as fh:
+        json.dump(entries, fh, indent=2, ensure_ascii=False)
+    return name
+
+
+def apply_stream(requests: list[dict]) -> Iterator[dict]:
+    """Add each request's keys to its playlist (creating it if needed), skipping
+    anything already there. One call = one ``playlist-NNNN.json`` undo batch."""
+    entries: list[dict] = []
+    summary: list[dict] = []
+    total = len(requests)
+    try:
+        for i, req in enumerate(requests, 1):
+            name = (req.get("name") or "").strip()
+            titles = req.get("titles") or {}
+            _, members = plex_client.playlist_state(name)
+            keys: list[str] = []
+            for k in req.get("keys") or []:
+                k = str(k)
+                if k not in members and k not in keys:
+                    keys.append(k)
+            added, created = 0, False
+            if name and keys:
+                pid, created = plex_client.add_to_playlist(name, keys)
+                ts = datetime.now(UTC).isoformat()
+                for k in keys:
+                    entries.append({"playlist": name, "playlist_key": pid, "created": created,
+                                    "key": k, "title": titles.get(k, ""), "ts": ts})
+                added = len(keys)
+            summary.append({"name": name, "added": added, "created": created})
+            yield {"i": i, "total": total, "name": name}
+    except PlexError as e:
+        # Whatever already landed stays undoable.
+        yield {"error": str(e), "log": _write_log(entries)}
+        return
+    yield {"done": True, "added": len(entries), "playlists": summary,
+           "log": _write_log(entries)}
+
+
+def undo_last() -> dict | None:
+    """Reverse the newest active playlist batch: remove exactly what it added,
+    and delete a playlist only if this batch created it and it's now empty."""
+    logs = _log_paths()
+    if not logs:
+        return None
+    path = logs[0]
+    with open(path, encoding="utf-8") as fh:
+        entries = json.load(fh)
+    by_playlist: dict[str, list[dict]] = defaultdict(list)
+    for e in entries:
+        by_playlist[e["playlist_key"]].append(e)
+    deleted: list[str] = []
+    for pid, items in by_playlist.items():
+        plex_client.remove_from_playlist(pid, [e["key"] for e in items])
+        if any(e.get("created") for e in items) and plex_client.delete_playlist_if_empty(pid):
+            deleted.append(items[0]["playlist"])
+    os.rename(path, path + ".undone")
+    return {"removed": len(entries), "deleted_playlists": deleted,
+            "log": os.path.basename(path)}

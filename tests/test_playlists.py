@@ -1,5 +1,6 @@
 """Themed playlists orchestration — plex_client, themes and TMDB are faked."""
 
+import json
 import os
 import sys
 
@@ -203,3 +204,111 @@ def test_scan_fills_missing_tmdb_ids_and_counts_gaps(fake, monkeypatch):
     assert done["summary"]["no_tmdb_id"] == 0
     item = next(i for i in done["movies"]["items"] if i["key"] == "11")
     assert "TMDB: halloween" in item["reasons"]
+
+
+# --- apply / undo -------------------------------------------------------------
+
+@pytest.fixture
+def undo_dir(tmp_path, monkeypatch):
+    d = tmp_path / "undo"
+    monkeypatch.setattr(playlists, "UNDO_DIR", str(d))
+    return d
+
+
+def apply(reqs):
+    return list(playlists.apply_stream(reqs))
+
+
+def test_apply_creates_and_logs(fake, undo_dir):
+    events = apply([
+        {"name": "Halloween – Movies (M)", "keys": ["11", "12"],
+         "titles": {"11": "The Great Pumpkin", "12": "Hocus Pocus"}},
+        {"name": "Halloween – TV (T)", "keys": ["e1"], "titles": {"e1": "Bin Night"}},
+    ])
+    done = events[-1]
+    assert done["done"] is True and done["added"] == 3
+    assert done["playlists"] == [
+        {"name": "Halloween – Movies (M)", "added": 2, "created": True},
+        {"name": "Halloween – TV (T)", "added": 1, "created": True},
+    ]
+    assert done["log"] == "playlist-0001.json"
+    entries = json.loads((undo_dir / "playlist-0001.json").read_text(encoding="utf-8"))
+    assert [(e["playlist"], e["key"], e["title"], e["created"]) for e in entries] == [
+        ("Halloween – Movies (M)", "11", "The Great Pumpkin", True),
+        ("Halloween – Movies (M)", "12", "Hocus Pocus", True),
+        ("Halloween – TV (T)", "e1", "Bin Night", True),
+    ]
+    assert all(e["playlist_key"] and e["ts"] for e in entries)
+    assert [e for e in events if "i" in e] == [
+        {"i": 1, "total": 2, "name": "Halloween – Movies (M)"},
+        {"i": 2, "total": 2, "name": "Halloween – TV (T)"},
+    ]
+
+
+def test_apply_skips_items_already_present(fake, undo_dir):
+    fake["playlists"]["P"] = ("pl7", {"k1"})
+    done = apply([{"name": "P", "keys": ["k1", "k2", "k2"]}])[-1]
+    assert fake["added"] == [("P", ["k2"])]
+    assert done["added"] == 1
+    assert done["playlists"] == [{"name": "P", "added": 1, "created": False}]
+
+
+def test_apply_keeps_request_order(fake, undo_dir):
+    apply([{"name": "P", "keys": ["c", "a", "b"]}])
+    assert fake["added"] == [("P", ["c", "a", "b"])]
+
+
+def test_apply_nothing_new_writes_no_log(fake, undo_dir):
+    fake["playlists"]["P"] = ("pl7", {"k1"})
+    done = apply([{"name": "P", "keys": ["k1"]}, {"name": "Q", "keys": []}])[-1]
+    assert done["added"] == 0 and done["log"] is None
+    assert fake["added"] == []
+    assert not undo_dir.exists() or not list(undo_dir.iterdir())
+
+
+def test_apply_reports_plex_error(fake, undo_dir, monkeypatch):
+    def broken(name, keys):
+        raise PlexError("Plex unreachable")
+
+    monkeypatch.setattr(playlists.plex_client, "add_to_playlist", broken)
+    assert apply([{"name": "P", "keys": ["k"]}])[-1] == {"error": "Plex unreachable", "log": None}
+
+
+def test_apply_error_after_partial_success_still_logs(fake, undo_dir, monkeypatch):
+    real_add = playlists.plex_client.add_to_playlist
+    calls = []
+
+    def flaky(name, keys):
+        calls.append(name)
+        if name == "Q":
+            raise PlexError("Plex went away")
+        return real_add(name, keys)
+
+    monkeypatch.setattr(playlists.plex_client, "add_to_playlist", flaky)
+    events = apply([{"name": "P", "keys": ["k1"]}, {"name": "Q", "keys": ["k2"]}])
+    assert events[-1]["error"] == "Plex went away"
+    assert events[-1]["log"] == "playlist-0001.json"
+    assert json.loads((undo_dir / "playlist-0001.json").read_text(encoding="utf-8"))[0]["key"] == "k1"
+
+
+def test_undo_removes_added_and_deletes_created_empty_playlist(fake, undo_dir):
+    fake["playlists"]["Old"] = ("pl50", {"x"})
+    apply([{"name": "New", "keys": ["a", "b"]}, {"name": "Old", "keys": ["c"]}])
+    out = playlists.undo_last()
+    assert out == {"removed": 3, "deleted_playlists": ["New"], "log": "playlist-0001.json"}
+    assert "New" not in fake["playlists"]
+    assert fake["playlists"]["Old"] == ("pl50", {"x"})  # pre-existing: items removed, kept
+    assert (undo_dir / "playlist-0001.json.undone").exists()
+    assert playlists.undo_last() is None
+
+
+def test_undo_last_none_when_nothing(fake, undo_dir):
+    assert playlists.undo_last() is None
+
+
+def test_undo_uses_newest_batch(fake, undo_dir):
+    apply([{"name": "P", "keys": ["a"]}])
+    apply([{"name": "P", "keys": ["b"]}])
+    out = playlists.undo_last()
+    assert out["log"] == "playlist-0002.json"
+    assert fake["playlists"]["P"][1] == {"a"}
