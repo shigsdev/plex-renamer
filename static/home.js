@@ -26,6 +26,7 @@
         }
       }
       f.hidden = !on;
+      f.inert = !on;  // no keyboard focus inside a hidden tab
     }
     document.title = id === DEFAULT ? "Home Media Management"
       : `Home Media Management — ${tabs[ids.indexOf(id)].textContent}`;
@@ -36,13 +37,13 @@
       if (location.hash.slice(1) === t.dataset.tab) show(t.dataset.tab);
       else location.hash = t.dataset.tab;
     });
-    // Arrow keys move between tabs (standard tablist behaviour).
+    // Arrow keys move focus between tabs; Enter/Space opens one. (Opening on
+    // every arrow press would load each tool in passing and flood Back.)
     t.addEventListener("keydown", e => {
       const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
       if (!step) return;
-      const next = tabs[(tabs.indexOf(t) + step + tabs.length) % tabs.length];
-      next.focus();
-      next.click();
+      e.preventDefault();
+      tabs[(tabs.indexOf(t) + step + tabs.length) % tabs.length].focus();
     });
   }
 
