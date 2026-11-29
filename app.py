@@ -366,5 +366,12 @@ def api_dedupe_empty():
     return Response(generate(), mimetype="application/x-ndjson")
 
 
+def run_options() -> dict:
+    """Local-only server. Flask's debugger can run code in the browser, so it
+    is opt-in for development (``FLASK_DEBUG=1``), never on by default."""
+    return {"host": "127.0.0.1", "port": 5055,
+            "debug": os.environ.get("FLASK_DEBUG") == "1"}
+
+
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5055, debug=True)
+    app.run(**run_options())

@@ -3,6 +3,8 @@
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import metadata  # noqa: E402
@@ -235,3 +237,13 @@ def test_tmdb_id_from_guids_tmdb_down_not_cached(tmp_path, monkeypatch):
     monkeypatch.setattr(metadata, "_tmdb_get", lambda path, **p: None)
     assert metadata.tmdb_id_from_guids(["imdb://tt9"], "movie") is None
     assert not (tmp_path / "f.json").exists()
+
+
+@pytest.mark.parametrize("url", ["file:///C:/Windows/win.ini", "ftp://x/y",
+                                 "http://api.themoviedb.org/3/x"])
+def test_http_json_only_opens_https(monkeypatch, url):
+    opened = []
+    monkeypatch.setattr(metadata.urllib.request, "urlopen",
+                        lambda *a, **k: opened.append(a) or None)
+    assert metadata._http_json(url) is None
+    assert opened == []
