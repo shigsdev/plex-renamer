@@ -44,6 +44,31 @@ def server_running(host: str = HOST, port: int = PORT, timeout: float = 0.5) -> 
         return False
 
 
+_instance_handle = None  # keeps the mutex alive for the life of the process
+
+
+def acquire_single_instance(name: str = r"Local\HomeMediaManagement") -> bool:
+    """Claim the one-tray-per-user lock. A port check alone isn't enough: two
+    launches a second apart (logon task + start.bat) both see a free port, and
+    on Windows werkzeug's SO_REUSEADDR lets both bind 5055. A named mutex is
+    atomic. Returns False if another tray already holds it."""
+    if sys.platform != "win32":
+        return True
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateMutexW.restype = wintypes.HANDLE
+    k32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+    handle = k32.CreateMutexW(None, False, name)
+    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+        k32.CloseHandle(handle)
+        return False
+    global _instance_handle
+    _instance_handle = handle
+    return True
+
+
 def wait_until_running(timeout: float = 15) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -99,17 +124,32 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     open_browser = "--open" in argv
 
-    if server_running():
-        if open_browser:
+    if not acquire_single_instance():
+        # Another tray owns the app (maybe still starting): just show it.
+        if open_browser and wait_until_running():
             webbrowser.open(URL)
         return 0
 
     ensure_streams()
-    print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] starting {APP_NAME} on {URL}")
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    if server_running():
+        # Port held by something that isn't our tray (e.g. `python app.py`).
+        print(f"[{stamp}] {URL} is already in use; opening it instead of starting")
+        if open_browser:
+            webbrowser.open(URL)
+        return 0
+
+    print(f"[{stamp}] starting {APP_NAME} on {URL}")
     start_server()
+    if not wait_until_running():
+        # The server thread died (bind failure, import error): don't leave a
+        # tray icon that can't connect. A non-zero exit lets the logon task
+        # retry (RestartCount in setup-startup.ps1).
+        print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] server did not start; "
+              "see the error above. Exiting.")
+        return 1
     if open_browser:
-        threading.Thread(target=lambda: wait_until_running() and webbrowser.open(URL),
-                         daemon=True).start()
+        webbrowser.open(URL)
 
     import pystray  # lazy: needs a desktop session
 
