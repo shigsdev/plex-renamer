@@ -28,3 +28,6 @@ cache/
 # Claude Code: per-user settings and the local preview launcher
 .claude/settings.local.json
 .claude/launch.json
+
+# tray.py output under pythonw (no console)
+home-media.log

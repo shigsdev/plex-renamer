@@ -2,3 +2,5 @@ Flask>=3.0
 python-dotenv>=1.0
 mutagen>=1.47        # read audio tags (artist/title/duration/bitrate) for music dedupe
 PlexAPI>=4.15        # talk to the Plex server for themed playlists
+pystray>=0.19         # system-tray icon (tray.py)
+Pillow>=10.0          # draws the tray icon / favicon (appicon.py)
