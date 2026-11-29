@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plex Renamer — Themed Playlists</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header>
+    <h1>Themed Playlists <span class="nav"><a href="/">← renamer</a> · <a href="/dedupe">video dupes</a> · <a href="/music">music dupes</a> · <a href="/logs">activity log</a></span></h1>
+    <p class="sub">Pick a theme and the Plex libraries to search. Matches are found by
+      <strong>title, description, genre and TMDB tags</strong>; movies and TV go in separate
+      playlists. Review the list, then create or update the playlists on your Plex server.
+      Nothing changes in Plex until you click <strong>Create / update</strong>, and the last
+      change can be undone.</p>
+  </header>
+
+  {% if not plex_configured %}
+  <section class="banner err">Plex isn't set up yet. Add <code>PLEX_URL</code> and
+    <code>PLEX_TOKEN</code> to your <code>.env</code> file (see the README), then restart the app.</section>
+  {% endif %}
+  {% if not tmdb_configured %}
+  <section class="banner">No <code>TMDB_API_KEY</code> in <code>.env</code>, so matching uses
+    titles, descriptions and genres only (no TMDB tags).</section>
+  {% endif %}
+
+  <section class="bar">
+    <div class="picker">
+      <div class="pickhead">
+        <label for="theme"><strong>Theme</strong></label>
+        <select id="theme"></select>
+        <button id="editTheme" class="ghost mini">edit words</button>
+        <button id="newTheme" class="ghost mini">+ new theme</button>
+      </div>
+      <div id="themeEditor" class="advanced hidden">
+        <div class="opt"><label>Name <input type="text" id="tName"></label></div>
+        <div class="opt"><label>Search words (one per line)<br><textarea id="tWords" rows="5"></textarea></label></div>
+        <div class="opt"><label>TMDB tags (one per line)<br><textarea id="tTags" rows="3"></textarea></label></div>
+        <div class="opt"><label>Exclude words (one per line)<br><textarea id="tExclude" rows="3"></textarea></label></div>
+        <button id="saveTheme" class="primary mini">Save theme</button>
+        <button id="deleteTheme" class="danger mini">Delete my version</button>
+        <button id="cancelTheme" class="ghost mini">Cancel</button>
+      </div>
+      <div class="pickhead"><strong>Libraries</strong></div>
+      <div id="libs" class="libs"><span class="muted">Loading libraries…</span></div>
+    </div>
+    <div class="bar-side">
+      <button id="scan" class="primary">Find matches</button>
+    </div>
+    <span id="status" class="status"></span>
+  </section>
+
+  <section id="progress" class="progress hidden">
+    <div class="pbar"><div id="pfill" class="pfill"></div></div>
+    <div id="ptext" class="ptext"></div>
+  </section>
+
+  <section id="summary" class="summary hidden"></section>
+
+  <section id="controls" class="controls hidden">
+    <span id="tickedCount" class="muted"></span>
+    <span class="spacer"></span>
+    <button id="apply" class="primary">Create / update playlists</button>
+  </section>
+
+  <section class="controls quarbar">
+    <span class="spacer"></span>
+    <button id="undo" class="ghost">Undo last playlist change</button>
+  </section>
+
+  <section id="banner" class="banner hidden"></section>
+
+  <section id="results"></section>
+
+  <script src="{{ url_for('static', filename='playlists.js') }}"></script>
+</body>
+</html>

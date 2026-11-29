@@ -115,6 +115,32 @@ A **"🔍 Re-look up episode #s"** button re-runs it manually, and there's a per
 > come through at MEDIUM confidence flagged "look up to confirm" — review before
 > applying.
 
+## Themed playlists (`/playlists`)
+
+Build seasonal Plex playlists, such as Halloween, Christmas or Thanksgiving, from
+the libraries you choose. The page talks to your Plex server, so it needs
+`PLEX_URL` and `PLEX_TOKEN` in `.env` (see the `.env` section above).
+
+1. **Pick a theme.** Eight themes are built in. To add your own, or change a
+   built-in theme's words, use **edit words** / **+ new theme**. Your changes
+   are saved to `themes.user.json`, which is gitignored.
+2. **Tick the libraries to search.** Only those are read, so your child's
+   libraries and yours stay separate.
+3. **Find matches.** The app checks titles, descriptions, genres and, with
+   `TMDB_API_KEY` set, TMDB keyword tags. Movies and TV get **separate
+   playlists**, and TV is matched episode by episode. Every match shows why it
+   matched.
+   - **Movies:** title, genre and tag hits start ticked; description-only hits
+     start unticked.
+   - **TV:** episodes whose own title or description matches start ticked. Whole
+     shows matched only at show level start unticked.
+   - **Exclude words:** a theme's exclude words drop a movie, an episode, or a
+     whole show.
+4. **Create / update.** If a playlist with that name already exists, new
+   matches are appended at the end. Nothing already in it is removed or moved.
+   **Undo last playlist change** removes exactly what the last click added, and
+   deletes a playlist only if that click created it.
+
 ## Command line (optional)
 
 The CLI shares the same parser and rename engine as the web UI:
@@ -148,6 +174,10 @@ metadata.py   optional TMDB air-date -> S##E## lookup
 apply.py      rename + undo-log engine (tested)
 app.py        Flask web UI
 rename_plex.py thin CLI over the same engine
+themes.py     themed-playlist themes (built-ins in themes.json + your themes.user.json)
+matching.py   theme matching rules for movies / TV (pure logic; tested)
+plex_client.py the only module that talks to the Plex server (PlexAPI wrapper)
+playlists.py  themed-playlist scan + create/update + undo
 templates/ static/   the web UI
 tests/        pytest (parser danger-zones + apply/undo)
 ```

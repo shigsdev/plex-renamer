@@ -28,8 +28,11 @@ import dedupe
 import logs as logs_mod
 import metadata
 import music
+import playlists as playlists_mod
+import plex_client
 import quarantine
 import scanner
+import themes as themes_mod
 
 # Load API keys (TVDB_API_KEY / TMDB_API_KEY / METADATA_PROVIDER) from a local
 # .env file so they don't have to be set as Windows env vars. .env is gitignored.
@@ -91,6 +94,95 @@ def api_music_scan():
                           "quarantine": quarantine.quarantine_stats()}) + "\n"
 
     return Response(generate(), mimetype="application/x-ndjson")
+
+
+# ---------------------------------------------------------------------------
+# Themed playlists — talks to the Plex server via plex_client (never exposes
+# PLEX_URL / PLEX_TOKEN to the browser).
+# ---------------------------------------------------------------------------
+
+@app.get("/playlists")
+def playlists_page():
+    return render_template("playlists.html", plex_configured=plex_client.configured(),
+                           tmdb_configured=bool(os.environ.get("TMDB_API_KEY")))
+
+
+@app.get("/api/playlists/libraries")
+def api_playlists_libraries():
+    if not plex_client.configured():
+        return jsonify(error="Plex isn't set up: add PLEX_URL and PLEX_TOKEN to .env, "
+                             "then restart the app."), 503
+    try:
+        return jsonify(libraries=plex_client.libraries())
+    except plex_client.PlexError as e:
+        return jsonify(error=str(e)), 503
+
+
+@app.get("/api/playlists/themes")
+def api_playlists_themes():
+    return jsonify(themes=[t.to_dict() for t in themes_mod.load_themes().values()])
+
+
+@app.post("/api/playlists/themes")
+def api_playlists_theme_save():
+    data = request.get_json(force=True) or {}
+    theme = themes_mod.Theme(
+        name=str(data.get("name") or ""),
+        words=list(data.get("words") or []),
+        tmdb_keywords=list(data.get("tmdb_keywords") or []),
+        exclude_words=list(data.get("exclude_words") or []),
+    )
+    try:
+        themes_mod.save_user_theme(theme)
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(ok=True)
+
+
+@app.delete("/api/playlists/themes/<path:name>")
+def api_playlists_theme_delete(name):
+    return jsonify(deleted=themes_mod.delete_user_theme(name))
+
+
+@app.post("/api/playlists/scan")
+def api_playlists_scan():
+    data = request.get_json(force=True) or {}
+    theme = str(data.get("theme") or "")
+    keys = [str(k) for k in data.get("libraries") or []]
+    if themes_mod.get_theme(theme) is None:
+        return jsonify(error=f"Unknown theme: {theme}"), 400
+    if not keys:
+        return jsonify(error="Pick at least one library."), 400
+
+    @stream_with_context
+    def generate():
+        for event in playlists_mod.scan_stream(theme, keys):
+            yield json.dumps(event) + "\n"
+
+    return Response(generate(), mimetype="application/x-ndjson")
+
+
+@app.post("/api/playlists/apply")
+def api_playlists_apply():
+    reqs = (request.get_json(force=True) or {}).get("playlists") or []
+
+    @stream_with_context
+    def generate():
+        for event in playlists_mod.apply_stream(reqs):
+            yield json.dumps(event) + "\n"
+
+    return Response(generate(), mimetype="application/x-ndjson")
+
+
+@app.post("/api/playlists/undo")
+def api_playlists_undo():
+    try:
+        out = playlists_mod.undo_last()
+    except plex_client.PlexError as e:
+        return jsonify(error=str(e)), 502
+    if out is None:
+        return jsonify(error="Nothing to undo."), 400
+    return jsonify(out)
 
 
 @app.get("/logs")
