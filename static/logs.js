@@ -44,9 +44,11 @@ async function load() {
 function render(data) {
   const renames = data.batches.filter((b) => b.type === "rename");
   const removals = data.batches.filter((b) => b.type === "removal");
+  const playlistBatches = data.batches.filter((b) => b.type === "playlist");
   $("#summary").replaceChildren(
     h("span", { class: "pill high", text: `${renames.length} rename batches` }),
     h("span", { class: "pill date", text: `${removals.length} removal batches` }),
+    h("span", { class: "pill guess", text: `${playlistBatches.length} playlist batches` }),
     h("span", { class: "pill skip", text: `${data.master.total_renames} total renames logged` }),
   );
 
@@ -60,7 +62,7 @@ function render(data) {
 }
 
 function batchEl(b) {
-  const verb = b.type === "rename" ? "renamed" : "quarantined";
+  const verb = { rename: "renamed", removal: "quarantined", playlist: "added to playlists" }[b.type];
   const meta = [`${b.count} ${verb}`, b.size ? human(b.size) : "", when(b.when)]
     .filter(Boolean).join(" · ");
   const details = h("details", {}, [

@@ -327,3 +327,122 @@ def test_dedupe_empty_streams_progress(client, tmp_path, monkeypatch):
     assert final["removed"] == 1 and final["freed_bytes"] == 4
     assert final["quarantine"]["files"] == 0
     assert [e["i"] for e in events if not e.get("done")] == [1]
+
+
+# --- Themed playlists ---------------------------------------------------------
+
+import playlists as playlists_mod  # noqa: E402
+import plex_client  # noqa: E402
+import themes as themes_mod  # noqa: E402
+
+
+def _ndjson(resp):
+    return [json.loads(line) for line in resp.get_data(as_text=True).splitlines() if line.strip()]
+
+
+def test_playlists_page_renders_without_secrets(client, monkeypatch):
+    monkeypatch.setenv("PLEX_URL", "http://127.0.0.1:32400")
+    monkeypatch.setenv("PLEX_TOKEN", "sekrit")
+    html = client.get("/playlists").get_data(as_text=True)
+    assert "Themed Playlists" in html
+    assert "sekrit" not in html
+    assert "32400" not in html
+
+
+def test_nav_links_to_playlists(client):
+    for page in ("/", "/dedupe", "/music", "/logs"):
+        assert 'href="/playlists"' in client.get(page).get_data(as_text=True), page
+
+
+def test_playlists_libraries_503_when_unconfigured(client, monkeypatch):
+    monkeypatch.delenv("PLEX_URL", raising=False)
+    monkeypatch.delenv("PLEX_TOKEN", raising=False)
+    r = client.get("/api/playlists/libraries")
+    assert r.status_code == 503
+    assert "PLEX_URL" in r.get_json()["error"]
+
+
+def test_playlists_libraries_ok(client, monkeypatch):
+    monkeypatch.setattr(plex_client, "configured", lambda: True)
+    monkeypatch.setattr(plex_client, "libraries",
+                        lambda: [{"key": "1", "title": "Movies", "type": "movie"}])
+    assert client.get("/api/playlists/libraries").get_json() == {
+        "libraries": [{"key": "1", "title": "Movies", "type": "movie"}]}
+
+
+def test_playlists_libraries_plex_error_is_503(client, monkeypatch):
+    monkeypatch.setattr(plex_client, "configured", lambda: True)
+
+    def boom():
+        raise plex_client.PlexError("Unauthorized")
+
+    monkeypatch.setattr(plex_client, "libraries", boom)
+    r = client.get("/api/playlists/libraries")
+    assert (r.status_code, r.get_json()) == (503, {"error": "Unauthorized"})
+
+
+def test_playlists_theme_save_and_reject(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(themes_mod, "USER_FILE", str(tmp_path / "themes.user.json"))
+    names = [t["name"] for t in client.get("/api/playlists/themes").get_json()["themes"]]
+    assert "Halloween" in names
+
+    r = client.post("/api/playlists/themes", json={
+        "name": "Super Bowl", "words": ["super bowl"], "tmdb_keywords": [], "exclude_words": []})
+    assert r.get_json() == {"ok": True}
+    assert themes_mod.get_theme("super bowl").words == ["super bowl"]
+
+    r = client.post("/api/playlists/themes", json={"name": "Empty", "words": []})
+    assert r.status_code == 400 and "at least one" in r.get_json()["error"]
+
+    assert client.delete("/api/playlists/themes/Super Bowl").get_json() == {"deleted": True}
+    assert client.delete("/api/playlists/themes/Super Bowl").get_json() == {"deleted": False}
+
+
+def test_playlists_scan_streams(client, monkeypatch):
+    monkeypatch.setattr(playlists_mod, "scan_stream",
+                        lambda theme, keys: iter([{"i": 1, "total": 1},
+                                                  {"done": True, "theme": theme, "keys": keys}]))
+    r = client.post("/api/playlists/scan", json={"theme": "Halloween", "libraries": ["1"]})
+    assert r.mimetype == "application/x-ndjson"
+    events = _ndjson(r)
+    assert events[-1] == {"done": True, "theme": "Halloween", "keys": ["1"]}
+
+
+def test_playlists_scan_400_unknown_theme(client):
+    r = client.post("/api/playlists/scan", json={"theme": "Arbor Day", "libraries": ["1"]})
+    assert r.status_code == 400 and "Unknown theme" in r.get_json()["error"]
+
+
+def test_playlists_scan_400_no_libraries(client):
+    r = client.post("/api/playlists/scan", json={"theme": "Halloween", "libraries": []})
+    assert r.status_code == 400 and "library" in r.get_json()["error"]
+
+
+def test_playlists_apply_streams_and_undo(client, monkeypatch):
+    seen = {}
+
+    def fake_apply(reqs):
+        seen["reqs"] = reqs
+        yield {"done": True, "added": 1, "playlists": [], "log": "playlist-0001.json"}
+
+    monkeypatch.setattr(playlists_mod, "apply_stream", fake_apply)
+    body = {"playlists": [{"name": "P", "keys": ["1"], "titles": {"1": "A"}}]}
+    assert _ndjson(client.post("/api/playlists/apply", json=body))[-1]["added"] == 1
+    assert seen["reqs"] == body["playlists"]
+
+    monkeypatch.setattr(playlists_mod, "undo_last", lambda: None)
+    r = client.post("/api/playlists/undo")
+    assert (r.status_code, r.get_json()) == (400, {"error": "Nothing to undo."})
+
+    monkeypatch.setattr(playlists_mod, "undo_last",
+                        lambda: {"removed": 1, "deleted_playlists": [], "log": "x"})
+    assert client.post("/api/playlists/undo").get_json()["removed"] == 1
+
+
+def test_playlists_undo_plex_error_is_502(client, monkeypatch):
+    def boom():
+        raise plex_client.PlexError("Plex went away")
+
+    monkeypatch.setattr(playlists_mod, "undo_last", boom)
+    r = client.post("/api/playlists/undo")
+    assert (r.status_code, r.get_json()) == (502, {"error": "Plex went away"})

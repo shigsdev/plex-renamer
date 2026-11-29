@@ -194,6 +194,116 @@ def _tmdb_validate(show_name: str, season: int, episode: int) -> dict | None:
 
 
 # ---------------------------------------------------------------------------
+# TMDB keyword tags — used by the Themed Playlists page
+# ---------------------------------------------------------------------------
+
+TMDB_FIND_CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "cache", "tmdb_find.json")
+_find_cache: dict | None = None
+_DISCOVER_MAX_PAGES = 500  # TMDB's own ceiling for discover
+
+
+class _TmdbUnavailable(Exception):
+    """Raised inside cached helpers so a TMDB outage is never cached."""
+
+
+@lru_cache(maxsize=256)
+def _tmdb_keyword_id(name: str) -> int | None:
+    data = _tmdb_get("/search/keyword", query=name)
+    if data is None:
+        raise _TmdbUnavailable(name)
+    for r in data.get("results") or []:
+        if (r.get("name") or "").strip().lower() == name.strip().lower():
+            return r.get("id")
+    return None
+
+
+def tmdb_keyword_ids(names: list[str]) -> tuple[list[int], list[str], bool]:
+    """Resolve TMDB keyword names to IDs (exact name match only).
+    Returns (ids, names that didn't resolve, whether TMDB answered every lookup)."""
+    ids: list[int] = []
+    unresolved: list[str] = []
+    available = True
+    for name in names:
+        try:
+            kid = _tmdb_keyword_id(name)
+        except _TmdbUnavailable:
+            kid, available = None, False
+        if kid is None:
+            unresolved.append(name)
+        elif kid not in ids:
+            ids.append(kid)
+    return ids, unresolved, available
+
+
+def tmdb_ids_with_keywords(keyword_ids: list[int], media: str) -> set[int] | None:
+    """Every TMDB movie/tv ID tagged with ANY of ``keyword_ids``.
+    None means TMDB didn't answer (on any page), so callers can tell "down" from
+    "no matches" and never report a partial set as complete."""
+    if not keyword_ids:
+        return set()
+    found: set[int] = set()
+    page, total = 1, 1
+    while page <= min(total, _DISCOVER_MAX_PAGES):
+        data = _tmdb_get(f"/discover/{media}", with_keywords="|".join(map(str, keyword_ids)),
+                         page=page)
+        if data is None:
+            return None
+        found.update(r["id"] for r in data.get("results") or [] if r.get("id") is not None)
+        total = data.get("total_pages") or 1
+        page += 1
+    return found
+
+
+def _load_find_cache() -> dict:
+    global _find_cache
+    if _find_cache is None:
+        try:
+            with open(TMDB_FIND_CACHE, encoding="utf-8") as fh:
+                _find_cache = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            _find_cache = {}
+    return _find_cache
+
+
+def _save_find_cache() -> None:
+    os.makedirs(os.path.dirname(TMDB_FIND_CACHE), exist_ok=True)
+    with open(TMDB_FIND_CACHE, "w", encoding="utf-8") as fh:
+        json.dump(_find_cache, fh)
+
+
+def tmdb_id_from_guids(guids: list[str], media: str) -> int | None:
+    """TMDB ID for a Plex item from its GUIDs (``tmdb://``, else via TMDB /find on
+    ``imdb://`` or ``tvdb://``). Answers, including misses, are cached on disk."""
+    by_scheme = {}
+    for g in guids or []:
+        scheme, _, value = g.partition("://")
+        if value:
+            by_scheme.setdefault(scheme, value)
+    if "tmdb" in by_scheme:
+        try:
+            return int(by_scheme["tmdb"])
+        except ValueError:
+            pass
+    for scheme, source in (("imdb", "imdb_id"), ("tvdb", "tvdb_id")):
+        if scheme not in by_scheme:
+            continue
+        value = by_scheme[scheme]
+        cache = _load_find_cache()
+        ckey = f"{media}:{scheme}:{value}"
+        if ckey in cache:
+            return cache[ckey]
+        data = _tmdb_get(f"/find/{value}", external_source=source)
+        if data is None:
+            return None  # TMDB down: don't cache, try again next run
+        results = data.get("tv_results" if media == "tv" else "movie_results") or []
+        cache[ckey] = results[0].get("id") if results else None
+        _save_find_cache()
+        return cache[ckey]
+    return None
+
+
+# ---------------------------------------------------------------------------
 # TheTVDB — v4 API (login -> bearer token -> paged episodes)
 # ---------------------------------------------------------------------------
 

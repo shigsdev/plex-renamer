@@ -87,6 +87,23 @@ to `.env`** and fill in one of:
 `.env` can also set `MUSIC_DIR=C:\path\to\your\Music` to pre-fill the folder box
 on the Music Duplicates page.
 
+The **Themed Playlists** page talks to your Plex server, so it needs two more
+`.env` lines:
+
+```
+PLEX_URL=http://127.0.0.1:32400
+PLEX_TOKEN=your_plex_token
+```
+
+To find your token, follow Plex's support article "Finding an authentication
+token / X-Plex-Token". The token stays on your machine: it's never shown in
+the page, logged, or written to `undo_logs/`.
+
+Use `http://` with your server's name or LAN address (e.g.
+`http://mynas:32400`). An `https://` URL with that name fails with
+"certificate is not valid for …", because Plex's certificate is issued for a
+`*.plex.direct` address, not your server's own name.
+
 Once a key is set, lookups run **automatically after every scan** (no button to
 click) and resolve two kinds of file to a real `S##E##`:
 
@@ -102,6 +119,32 @@ A **"🔍 Re-look up episode #s"** button re-runs it manually, and there's a per
 > Note: an absolute/DVD number may differ from the database's order, so these
 > come through at MEDIUM confidence flagged "look up to confirm" — review before
 > applying.
+
+## Themed playlists (`/playlists`)
+
+Build seasonal Plex playlists, such as Halloween, Christmas or Thanksgiving, from
+the libraries you choose. The page talks to your Plex server, so it needs
+`PLEX_URL` and `PLEX_TOKEN` in `.env` (see the `.env` section above).
+
+1. **Pick a theme.** Eight themes are built in. To add your own, or change a
+   built-in theme's words, use **edit words** / **+ new theme**. Your changes
+   are saved to `themes.user.json`, which is gitignored.
+2. **Tick the libraries to search.** Only those are read, so your child's
+   libraries and yours stay separate.
+3. **Find matches.** The app checks titles, descriptions, genres and, with
+   `TMDB_API_KEY` set, TMDB keyword tags. Movies and TV get **separate
+   playlists**, and TV is matched episode by episode. Every match shows why it
+   matched.
+   - **Movies:** title, genre and tag hits start ticked; description-only hits
+     start unticked.
+   - **TV:** episodes whose own title or description matches start ticked. Whole
+     shows matched only at show level start unticked.
+   - **Exclude words:** a theme's exclude words drop a movie, an episode, or a
+     whole show.
+4. **Create / update.** If a playlist with that name already exists, new
+   matches are appended at the end. Nothing already in it is removed or moved.
+   **Undo last playlist change** removes exactly what the last click added, and
+   deletes a playlist only if that click created it.
 
 ## Command line (optional)
 
@@ -136,6 +179,10 @@ metadata.py   optional TMDB air-date -> S##E## lookup
 apply.py      rename + undo-log engine (tested)
 app.py        Flask web UI
 rename_plex.py thin CLI over the same engine
+themes.py     themed-playlist themes (built-ins in themes.json + your themes.user.json)
+matching.py   theme matching rules for movies / TV (pure logic; tested)
+plex_client.py the only module that talks to the Plex server (PlexAPI wrapper)
+playlists.py  themed-playlist scan + create/update + undo
 templates/ static/   the web UI
 tests/        pytest (parser danger-zones + apply/undo)
 ```

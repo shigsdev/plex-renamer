@@ -1,0 +1,52 @@
+[
+  {
+    "name": "Halloween",
+    "words": ["halloween", "pumpkin", "trick or treat", "trick-or-treat", "jack-o'-lantern",
+              "haunted house", "witch", "costume party", "all hallows"],
+    "tmdb_keywords": ["halloween", "trick or treating", "haunted house"],
+    "exclude_words": []
+  },
+  {
+    "name": "Christmas",
+    "words": ["christmas", "xmas", "santa", "santa claus", "north pole", "grinch", "nutcracker",
+              "mistletoe", "reindeer", "yuletide", "christmas eve"],
+    "tmdb_keywords": ["christmas", "santa claus", "christmas party"],
+    "exclude_words": []
+  },
+  {
+    "name": "Thanksgiving",
+    "words": ["thanksgiving", "pilgrims", "turkey day", "harvest feast", "mayflower"],
+    "tmdb_keywords": ["thanksgiving"],
+    "exclude_words": []
+  },
+  {
+    "name": "Hanukkah",
+    "words": ["hanukkah", "chanukah", "menorah", "dreidel", "festival of lights", "maccabees"],
+    "tmdb_keywords": ["hanukkah"],
+    "exclude_words": []
+  },
+  {
+    "name": "Valentine's Day",
+    "words": ["valentine", "valentine's", "valentine's day", "cupid"],
+    "tmdb_keywords": ["valentine's day"],
+    "exclude_words": []
+  },
+  {
+    "name": "Easter",
+    "words": ["easter", "easter bunny", "easter egg", "egg hunt", "peter cottontail"],
+    "tmdb_keywords": ["easter", "easter bunny"],
+    "exclude_words": []
+  },
+  {
+    "name": "Fourth of July",
+    "words": ["fourth of july", "4th of july", "independence day"],
+    "tmdb_keywords": ["independence day", "fourth of july"],
+    "exclude_words": []
+  },
+  {
+    "name": "New Year's",
+    "words": ["new year's", "new year's eve", "new years eve", "auld lang syne", "countdown to midnight"],
+    "tmdb_keywords": ["new year's eve", "new year"],
+    "exclude_words": []
+  }
+]

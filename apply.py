@@ -113,7 +113,10 @@ def list_undo_logs() -> list[str]:
     if not os.path.isdir(UNDO_DIR):
         return []
     return sorted(
-        (os.path.join(UNDO_DIR, f) for f in os.listdir(UNDO_DIR) if f.endswith(".json")),
+        # Only rename batches: removed-*/playlist-* logs live here too and must
+        # never be replayed as renames.
+        (os.path.join(UNDO_DIR, f) for f in os.listdir(UNDO_DIR)
+         if f.startswith("rename-") and f.endswith(".json")),
         reverse=True,
     )
 

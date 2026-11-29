@@ -68,3 +68,18 @@ def test_missing_source_reported(tmp_path, monkeypatch):
         [{"path": str(tmp_path / "ghost.mkv"), "new_name": "x.mkv"}])
     assert not results[0].ok
     assert undo is None  # nothing succeeded -> no log written
+
+
+def test_undo_last_ignores_other_batch_logs(tmp_path, monkeypatch):
+    undo_dir = tmp_path / "undo"
+    undo_dir.mkdir()
+    monkeypatch.setattr(apply_mod, "UNDO_DIR", str(undo_dir))
+    moved = _touch(str(tmp_path), "moved.mkv")
+    entry = [{"from": os.path.join(str(tmp_path), "orig.mkv"), "to": moved}]
+    for name in ("rename-0001.json.undone", "removed-0001.json", "playlist-0001.json"):
+        (undo_dir / name).write_text(json.dumps(entry), encoding="utf-8")
+
+    assert apply_mod.undo_last() == ([], None)
+    assert os.path.exists(moved)  # nothing was "undone" back to orig.mkv
+    assert (undo_dir / "removed-0001.json").exists()
+    assert (undo_dir / "playlist-0001.json").exists()
