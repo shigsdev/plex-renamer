@@ -42,7 +42,13 @@ app = Flask(__name__)
 
 
 @app.get("/")
-def index():
+def home():
+    """The tabbed front page: each tool lives in its own frame (home.js)."""
+    return render_template("home.html")
+
+
+@app.get("/renamer")
+def renamer_page():
     return render_template("index.html", has_key=metadata.have_key(),
                            provider=metadata.provider_name())
 

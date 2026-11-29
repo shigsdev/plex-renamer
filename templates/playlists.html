@@ -3,12 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Plex Renamer — Themed Playlists</title>
+  <title>Home Media Management — Themed Playlists</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='embed.js') }}"></script>
 </head>
 <body>
   <header>
-    <h1>Themed Playlists <span class="nav"><a href="/">← renamer</a> · <a href="/dedupe">video dupes</a> · <a href="/music">music dupes</a> · <a href="/logs">activity log</a></span></h1>
+    <h1>Themed Playlists <span class="nav"><a href="/">← Home Media Management</a></span></h1>
     <p class="sub">Pick a theme and the Plex libraries to search. Matches are found by
       <strong>title, description, genre and TMDB tags</strong>; movies and TV go in separate
       playlists. Review the list, then create or update the playlists on your Plex server.

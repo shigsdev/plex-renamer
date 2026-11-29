@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Home Media Management</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="home">
+  <header class="homehead">
+    <h1>Home Media Management</h1>
+    <nav class="tabs" role="tablist" aria-label="Tools">
+      <button type="button" role="tab" data-tab="renamer" aria-selected="false">Renamer</button>
+      <button type="button" role="tab" data-tab="dedupe" aria-selected="false">Video dupes</button>
+      <button type="button" role="tab" data-tab="music" aria-selected="false">Music dupes</button>
+      <button type="button" role="tab" data-tab="playlists" aria-selected="false">Playlists</button>
+      <button type="button" role="tab" data-tab="logs" aria-selected="false">Activity log</button>
+    </nav>
+  </header>
+  <main class="frames">
+    <iframe data-tab="renamer" data-src="/renamer" title="Renamer" hidden></iframe>
+    <iframe data-tab="dedupe" data-src="/dedupe" title="Video dupes" hidden></iframe>
+    <iframe data-tab="music" data-src="/music" title="Music dupes" hidden></iframe>
+    <iframe data-tab="playlists" data-src="/playlists" title="Playlists" hidden></iframe>
+    <iframe data-tab="logs" data-src="/logs" title="Activity log" hidden></iframe>
+  </main>
+  <script src="{{ url_for('static', filename='home.js') }}"></script>
+</body>
+</html>
