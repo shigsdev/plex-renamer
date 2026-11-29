@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-app.py — Local web UI for reviewing and applying Plex episode renames.
+app.py — Home Media Management: local web UI (renamer, dupes, playlists, log).
 
 Run:
     pip install -r requirements.txt
