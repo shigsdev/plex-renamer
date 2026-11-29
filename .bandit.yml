@@ -1,0 +1,16 @@
+# bandit config — security scan of the app's own code (gate 3 in
+# scripts/run_all_gates.sh). Same skips as shigsdev/taskmanager's .bandit.yml;
+# everything else fails the gate at LOW severity / LOW confidence.
+exclude_dirs:
+  - tests          # tests use bare assert, fake keys, temp paths
+  - .venv
+  - .claude
+  - .superpowers
+  - tools
+  - .pytest-tmp
+skips:
+  - B101   # assert
+  - B404   # importing subprocess (dedupe.py runs ffprobe)
+  - B603   # subprocess with an argument list, no shell
+  - B110   # try/except/pass
+  - B607   # partial executable path

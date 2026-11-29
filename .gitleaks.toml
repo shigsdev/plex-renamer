@@ -1,0 +1,27 @@
+# gitleaks config — secret scan (gate 5 in scripts/run_all_gates.sh and the
+# .githooks/pre-commit hook). Same shape as shigsdev/taskmanager's.
+# Inherits gitleaks' built-in detectors and allowlists paths that hold no
+# committable secrets.
+
+title = "plex-renamer gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Paths that are not real secret leaks for this repo"
+paths = [
+    '''^\.venv/''',
+    '''^\.claude/''',
+    '''^\.superpowers/''',
+    '''^tools/''',
+    '''^\.pytest-tmp/''',
+    '''^cache/''',
+    '''^undo_logs/''',
+    # .env holds the real Plex token and API keys. It is gitignored, so it
+    # can't be committed; skipping it keeps the working-tree scan from
+    # failing on the file that is supposed to hold them.
+    '''^\.env$''',
+    # Tests use obviously fake tokens ("sekrit-token-123").
+    '''^tests/''',
+]
