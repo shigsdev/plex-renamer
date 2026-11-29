@@ -21,3 +21,10 @@ boot.log
 .playwright-mcp/
 themes.user.json
 cache/
+
+# pytest temp dir used by scripts/run_all_gates.sh
+.pytest-tmp/
+
+# Claude Code: per-user settings and the local preview launcher
+.claude/settings.local.json
+.claude/launch.json

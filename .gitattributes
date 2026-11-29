@@ -1,0 +1,22 @@
+# Line endings: LF in the repo, native on checkout (same as shigsdev/taskmanager).
+* text=auto
+
+*.py text eol=lf
+*.js text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
+*.txt text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.sh text eol=lf
+# Hooks have no extension; a CRLF shebang ("bash\r") breaks them on Mac/Linux.
+.githooks/* text eol=lf
+# Windows batch files need CRLF.
+*.bat text eol=crlf
+
+*.png binary
+*.jpg binary
+*.ico binary

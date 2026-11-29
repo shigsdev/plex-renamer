@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# .githooks/pre-commit — scans STAGED changes for secrets with gitleaks before
+# every commit (same hook as shigsdev/taskmanager). Fast: only the diff.
+#
+# Install:    bash scripts/install_git_hooks.sh
+# Uninstall:  git config --unset core.hooksPath
+#
+# Belt and braces with gate 5 in scripts/run_all_gates.sh: this hook stops a
+# key before it is written into history; the gate catches it even if the hook
+# isn't installed.
+set -euo pipefail
+
+GITLEAKS=""
+if command -v gitleaks >/dev/null 2>&1; then GITLEAKS=gitleaks
+elif [ -x ./tools/gitleaks.exe ]; then GITLEAKS=./tools/gitleaks.exe
+elif [ -x ./tools/gitleaks ]; then GITLEAKS=./tools/gitleaks; fi
+
+if [ -z "$GITLEAKS" ]; then
+    echo "pre-commit: gitleaks not installed, skipping (Windows: winget install Gitleaks.Gitleaks)" >&2
+    exit 0
+fi
+
+if ! "$GITLEAKS" git --staged --no-banner --redact --config .gitleaks.toml --exit-code 1; then
+    echo >&2
+    echo "pre-commit: gitleaks found a possible secret in the staged changes." >&2
+    echo "  - Real secret: unstage it and rotate the key (it belongs in .env)." >&2
+    echo "  - False positive: add an allowlist entry to .gitleaks.toml." >&2
+    exit 1
+fi
