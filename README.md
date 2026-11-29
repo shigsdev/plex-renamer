@@ -202,7 +202,7 @@ metadata.py   optional TMDB air-date -> S##E## lookup
 apply.py      rename + undo-log engine (tested)
 app.py        Flask web UI (home page `/` = tab shell, home.js + embed.js)
 tray.py       system-tray launcher (pythonw); setup-startup.ps1 = start at login
-appicon.py    draws the tray icon / favicon (scripts/build_icon.py)
+appicon.py    draws the tray icon and browser-tab icons (scripts/build_icon.py)
 rename_plex.py thin CLI over the same engine
 themes.py     themed-playlist themes (built-ins in themes.json + your themes.user.json)
 matching.py   theme matching rules for movies / TV (pure logic; tested)
