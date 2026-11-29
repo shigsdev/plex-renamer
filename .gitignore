@@ -19,3 +19,4 @@ htmlcov/
 server.log
 boot.log
 .playwright-mcp/
+themes.user.json
