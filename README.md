@@ -47,6 +47,34 @@ powershell -ExecutionPolicy Bypass -File setup-startup.ps1
 
 Remove it with the same command plus `-Remove`.
 
+**Start at login (macOS):** run this once (no admin needed). It registers a
+`com.shigsdev.homemediamanagement` LaunchAgent that starts the menu-bar icon
+each time you log in, and starts it right away:
+
+```bash
+bash setup-startup.sh
+```
+
+Remove it (and stop the app) with `bash setup-startup.sh --remove`. If the
+server fails to start, launchd retries it after a minute; **Quit** from the
+menu-bar icon stops it until the next login. It needs a logged-in desktop
+session, so on an always-on Mac (e.g. a Mac mini) turn on automatic login in
+System Settings → Users & Groups. The first time it opens a folder on an
+external or network drive, macOS may ask whether Python can access it: allow
+it.
+
+**From another computer:** the app only listens on 127.0.0.1, so reach it
+through an SSH tunnel rather than opening it to the network (it has no login
+and can rename files). Turn on Remote Login on the Mac (System Settings →
+General → Sharing), then on the other computer (Windows 10/11 has `ssh`
+built in) run this, leave it open, and browse to http://localhost:5055:
+
+```bash
+ssh -N -L 5055:127.0.0.1:5055 you@your-mac.local
+```
+
+Folder paths you type are the Mac's (e.g. `/Volumes/TV Shows`).
+
 **Manually** (any OS):
 
 ```bash
@@ -210,7 +238,7 @@ scanner.py    parsing + proposal building (pure logic; tested)
 metadata.py   optional TMDB air-date -> S##E## lookup
 apply.py      rename + undo-log engine (tested)
 app.py        Flask web UI (home page `/` = tab shell, home.js + embed.js)
-tray.py       system-tray launcher (pythonw); setup-startup.ps1 = start at login
+tray.py       system-tray launcher (pythonw); setup-startup.ps1 / .sh = start at login
 start.bat     Windows launcher; start.command = macOS launcher (menu-bar icon)
 appicon.py    draws the tray icon and browser-tab icons (scripts/build_icon.py)
 rename_plex.py thin CLI over the same engine

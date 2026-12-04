@@ -9,8 +9,8 @@ tray.py — Run Home Media Management from a system-tray icon (no console).
 The Flask app runs in a background thread on 127.0.0.1:5055. Click the icon
 to open the app; right-click for a menu with each tab and Quit. If the app is
 already running, a second launch just opens the browser (with --open) and
-exits, so there is never a second server. setup-startup.ps1 registers this to
-start at login. Mirrors shigsdev/windesktopmgr's tray mode.
+exits, so there is never a second server. setup-startup.ps1 (Windows) and
+setup-startup.sh (macOS LaunchAgent) register this to start at login. Mirrors shigsdev/windesktopmgr's tray mode.
 """
 
 from __future__ import annotations
@@ -160,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     if not wait_until_running():
         # The server thread died (bind failure, import error): don't leave a
         # tray icon that can't connect. A non-zero exit lets the logon task
-        # retry (RestartCount in setup-startup.ps1).
+        # retry (RestartCount in setup-startup.ps1, KeepAlive in setup-startup.sh).
         print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] server did not start; "
               "see the error above. Exiting.")
         return 1
