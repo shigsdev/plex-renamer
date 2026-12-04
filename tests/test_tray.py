@@ -155,6 +155,7 @@ def _first_launch(monkeypatch, *, comes_up=True):
     monkeypatch.setattr(tray, "start_server", lambda: started.append(1))
     monkeypatch.setattr(tray, "wait_until_running", lambda *a, **k: comes_up)
     monkeypatch.setattr(tray.webbrowser, "open", lambda url: opened.append(url))
+    monkeypatch.setattr(tray, "hide_dock_icon", lambda *a, **k: False)
     _fake_pystray(monkeypatch)
     return opened, started
 
@@ -176,6 +177,27 @@ def test_another_tray_starting_only_opens_browser(monkeypatch):
     monkeypatch.setattr(tray, "acquire_single_instance", lambda: False)
     assert tray.main(["--open"]) == 0
     assert started == [] and opened == [tray.URL] and FakeIcon.created == []
+
+
+def test_hide_dock_icon_sets_accessory_policy_on_macos(monkeypatch):
+    calls = []
+    app = NS(setActivationPolicy_=calls.append)
+    fake = NS(NSApplication=NS(sharedApplication=lambda: app),
+              NSApplicationActivationPolicyAccessory=1)
+    monkeypatch.setitem(sys.modules, "AppKit", fake)
+    assert tray.hide_dock_icon("darwin") is True
+    assert calls == [1]
+
+
+def test_hide_dock_icon_is_a_noop_off_macos(monkeypatch):
+    monkeypatch.setitem(sys.modules, "AppKit", None)  # any import would fail
+    assert tray.hide_dock_icon("win32") is False
+    assert tray.hide_dock_icon("linux") is False
+
+
+def test_hide_dock_icon_without_pyobjc(monkeypatch):
+    monkeypatch.setitem(sys.modules, "AppKit", None)  # import raises ImportError
+    assert tray.hide_dock_icon("darwin") is False
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows named mutex")
