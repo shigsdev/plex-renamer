@@ -28,7 +28,16 @@ http://127.0.0.1:5055 in your browser. Click the tray icon to open the app
 again; right-click it to jump to a tab or **Quit**. If it is already running,
 `start.bat` just opens the browser. Output goes to `home-media.log`.
 
-**Start at login:** run this once (no admin needed). It registers a
+**macOS:** double-click `start.command` in Finder. Like `start.bat`, the
+first launch creates `.venv` (using Python 3.11+) and installs the
+dependencies. The app then runs from a **menu-bar icon** (no Dock icon) and
+opens http://127.0.0.1:5055 in your browser; you can close the Terminal
+window it opens. Click the menu-bar icon to jump to a tab or **Quit**. If it
+is already running, `start.command` just opens the browser. Output goes to
+`home-media.log`. (If you downloaded the repo as a zip instead of cloning
+it, macOS may block the first launch: right-click `start.command` → **Open**.)
+
+**Start at login (Windows):** run this once (no admin needed). It registers a
 "HomeMediaManagement" scheduled task that starts the tray icon each time you
 log in:
 
@@ -202,6 +211,7 @@ metadata.py   optional TMDB air-date -> S##E## lookup
 apply.py      rename + undo-log engine (tested)
 app.py        Flask web UI (home page `/` = tab shell, home.js + embed.js)
 tray.py       system-tray launcher (pythonw); setup-startup.ps1 = start at login
+start.bat     Windows launcher; start.command = macOS launcher (menu-bar icon)
 appicon.py    draws the tray icon and browser-tab icons (scripts/build_icon.py)
 rename_plex.py thin CLI over the same engine
 themes.py     themed-playlist themes (built-ins in themes.json + your themes.user.json)

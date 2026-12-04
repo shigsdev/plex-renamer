@@ -4,6 +4,7 @@ tray.py — Run Home Media Management from a system-tray icon (no console).
 
     .venv\\Scripts\\pythonw.exe tray.py          # tray only (used at login)
     .venv\\Scripts\\pythonw.exe tray.py --open   # tray + open the browser (start.bat)
+    .venv/bin/python tray.py --open              # macOS: menu-bar icon (start.command)
 
 The Flask app runs in a background thread on 127.0.0.1:5055. Click the icon
 to open the app; right-click for a menu with each tab and Quit. If the app is
@@ -91,6 +92,21 @@ def ensure_streams(log_path=LOG_PATH) -> None:
         sys.stderr = log
 
 
+def hide_dock_icon(platform: str = sys.platform) -> bool:
+    """On macOS, run as a menu-bar-only app: without this the Python process
+    also shows a rocket icon in the Dock for as long as the tray runs. Returns
+    True if the policy was set. A no-op everywhere else."""
+    if platform != "darwin":
+        return False
+    try:
+        import AppKit  # pyobjc, installed with pystray on macOS
+    except ImportError:
+        return False
+    AppKit.NSApplication.sharedApplication().setActivationPolicy_(
+        AppKit.NSApplicationActivationPolicyAccessory)
+    return True
+
+
 def start_server() -> threading.Thread:
     """Start the Flask app in a daemon thread (it dies with the tray)."""
     from app import app  # imported here so tests of the helpers don't load Flask
@@ -158,7 +174,8 @@ def main(argv: list[str] | None = None) -> int:
     def quit_app(icon, item):
         icon.stop()
 
-    icon = pystray.Icon("HomeMediaManagement", create_icon(64), APP_NAME,
+    hide_dock_icon()
+    icon =pystray.Icon("HomeMediaManagement", create_icon(64), APP_NAME,
                         menu=build_menu(pystray, webbrowser.open, quit_app))
     icon.run()  # blocks until Quit; the daemon server thread ends with us
     return 0

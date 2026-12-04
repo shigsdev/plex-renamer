@@ -12,6 +12,8 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 *.sh text eol=lf
+# macOS launcher: a CRLF shebang breaks it just like a hook.
+*.command text eol=lf
 # Hooks have no extension; a CRLF shebang ("bash\r") breaks them on Mac/Linux.
 .githooks/* text eol=lf
 # Windows batch files need CRLF.
