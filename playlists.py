@@ -3,7 +3,8 @@
 playlists.py — Themed Plex playlists: scan libraries for a theme, then
 create/update the playlists the owner approved (logged + undoable).
 
-Read-only until ``apply_stream``. Every Plex call goes through plex_client;
+Read-only until ``apply_stream``, which also mirrors each playlist to the
+backup Plex server when one is set up. Every Plex call goes through plex_client;
 TMDB tag lookups go through metadata. Generators yield NDJSON-ready dicts,
 the same protocol as /api/music/scan and /api/apply.
 """
@@ -171,9 +172,72 @@ def _write_log(entries: list[dict]) -> str | None:
     return name
 
 
+def match_backup(ident: dict, index: dict) -> str | None:
+    """The backup server's key for a primary item, or None. Matches on a shared
+    TMDB/IMDb/TVDB ID, else on exact title (any case) + year; never guesses."""
+    def find(guids, title, year, by_guid, by_title):
+        for g in guids:
+            if g in by_guid:
+                return by_guid[g]
+        return by_title.get(((title or "").casefold(), year))
+
+    if ident["type"] == "movie":
+        return find(ident["guids"], ident["title"], ident["year"],
+                    index["movie_guid"], index["movie_title"])
+    show = find(ident["show_guids"], ident["show_title"], ident["show_year"],
+                index["show_guid"], index["show_title"])
+    if show is None:
+        return None
+    return index["episode"].get((show, ident["season"], ident["episode"]))
+
+
+def _mirror_to_backup(requests: list[dict], entries: list[dict]) -> dict:
+    """Add the same approved items to same-named playlists on the backup.
+    Appends its undo entries (``server: "backup"``) to ``entries``. Any failure
+    is returned as ``{"error": ...}``; the primary is never affected."""
+    out: dict = {"added": 0, "playlists": [], "missing": []}
+    try:
+        wanted = []
+        for req in requests:
+            name = (req.get("name") or "").strip()
+            keys = list(dict.fromkeys(str(k) for k in req.get("keys") or []))
+            if name and keys:
+                wanted.append((name, req.get("titles") or {}, keys))
+        if not wanted:
+            return out
+        ident = plex_client.identities([k for _, _, keys in wanted for k in keys])
+        kinds = {i["type"] for i in ident.values()}
+        index = plex_client.backup_index(movies="movie" in kinds,
+                                         episodes="episode" in kinds)
+        for name, titles, keys in wanted:
+            _, members = plex_client.playlist_state(name, server="backup")
+            mapped: dict[str, str] = {}  # backup key -> primary key
+            for k in keys:
+                bk = match_backup(ident[k], index) if k in ident else None
+                if bk is None:
+                    out["missing"].append(titles.get(k) or ident.get(k, {}).get("title") or k)
+                elif bk not in members and bk not in mapped:
+                    mapped[bk] = k
+            created = False
+            if mapped:
+                pid, created = plex_client.add_to_playlist(name, list(mapped), server="backup")
+                ts = datetime.now(UTC).isoformat()
+                for bk, k in mapped.items():
+                    entries.append({"server": "backup", "playlist": name, "playlist_key": pid,
+                                    "created": created, "key": bk,
+                                    "title": titles.get(k, ""), "ts": ts})
+            out["playlists"].append({"name": name, "added": len(mapped), "created": created})
+            out["added"] += len(mapped)
+    except Exception as e:  # noqa: BLE001 — the backup must never sink the primary
+        msg = str(e) if isinstance(e, PlexError) else plex_client.scrub(str(e))
+        return {"error": msg or type(e).__name__}
+    return out
+
+
 def apply_stream(requests: list[dict]) -> Iterator[dict]:
     """Add each request's keys to its playlist (creating it if needed), skipping
-    anything already there. One call = one ``playlist-NNNN.json`` undo batch."""
+    anything already there, then mirror to the backup server if one is set up.
+    One call = one ``playlist-NNNN.json`` undo batch covering both servers."""
     entries: list[dict] = []
     summary: list[dict] = []
     total = len(requests)
@@ -202,13 +266,17 @@ def apply_stream(requests: list[dict]) -> Iterator[dict]:
         msg = str(e) if isinstance(e, PlexError) else plex_client.scrub(str(e))
         yield {"error": msg or type(e).__name__, "log": _write_log(entries)}
         return
-    yield {"done": True, "added": len(entries), "playlists": summary,
+    added = len(entries)
+    backup = _mirror_to_backup(requests, entries) if plex_client.backup_configured() else None
+    yield {"done": True, "added": added, "playlists": summary, "backup": backup,
            "log": _write_log(entries)}
 
 
 def undo_last() -> dict | None:
-    """Reverse the newest active playlist batch: remove exactly what it added,
-    and delete a playlist only if this batch created it and it's now empty."""
+    """Reverse the newest active playlist batch on both servers: remove exactly
+    what it added, and delete a playlist only if this batch created it and it's
+    now empty. If the backup can't be reached, the primary is still undone and
+    the backup's entries stay in the log for the next Undo."""
     with _undo_lock:
         return _undo_newest()
 
@@ -220,14 +288,33 @@ def _undo_newest() -> dict | None:
     path = logs[0]
     with open(path, encoding="utf-8") as fh:
         entries = json.load(fh)
+    # Logs from before the backup existed have no "server": they're primary.
+    primary = [e for e in entries if e.get("server", "primary") == "primary"]
+    backup = [e for e in entries if e.get("server") == "backup"]
+    deleted: list[str] = []
+    _undo_entries(primary, "primary", deleted)  # a primary failure propagates, as before
+    out = {"removed": len(primary), "deleted_playlists": deleted,
+           "log": os.path.basename(path)}
+    if backup:
+        try:
+            _undo_entries(backup, "backup", deleted, suffix=" (backup)")
+        except Exception as e:  # noqa: BLE001 — keep the backup's part for a retry
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(backup, fh, indent=2, ensure_ascii=False)
+            msg = str(e) if isinstance(e, PlexError) else plex_client.scrub(str(e))
+            return {**out, "backup_error": msg or type(e).__name__, "pending": len(backup)}
+        out["removed"] += len(backup)
+    os.rename(path, path + ".undone")
+    return out
+
+
+def _undo_entries(entries: list[dict], server: str, deleted: list[str],
+                  suffix: str = "") -> None:
     by_playlist: dict[str, list[dict]] = defaultdict(list)
     for e in entries:
         by_playlist[e["playlist_key"]].append(e)
-    deleted: list[str] = []
     for pid, items in by_playlist.items():
-        plex_client.remove_from_playlist(pid, [e["key"] for e in items])
-        if any(e.get("created") for e in items) and plex_client.delete_playlist_if_empty(pid):
-            deleted.append(items[0]["playlist"])
-    os.rename(path, path + ".undone")
-    return {"removed": len(entries), "deleted_playlists": deleted,
-            "log": os.path.basename(path)}
+        plex_client.remove_from_playlist(pid, [e["key"] for e in items], server=server)
+        if any(e.get("created") for e in items) and plex_client.delete_playlist_if_empty(
+                pid, server=server):
+            deleted.append(items[0]["playlist"] + suffix)

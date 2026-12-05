@@ -46,9 +46,29 @@ ITEMS = {
 }
 
 
+# How the primary's items look to the backup matcher, and the backup's tables.
+IDENT = {
+    "11": {"type": "movie", "guids": ["imdb://tt1"], "title": "The Great Pumpkin", "year": 1966},
+    "12": {"type": "movie", "guids": ["tmdb://500"], "title": "Hocus Pocus", "year": 1993},
+    "13": {"type": "movie", "guids": [], "title": "Cars", "year": 2006},
+    "21": {"type": "movie", "guids": [], "title": "Halloween", "year": 1978},
+    "e1": {"type": "episode", "show_guids": ["tmdb://800"], "show_title": "Bluey",
+           "show_year": 2018, "season": 2, "episode": 37},
+}
+BINDEX = {
+    "movie_guid": {"imdb://tt1": "b11", "tmdb://500": "b12"},
+    "movie_title": {("cars", 2006): "b13", ("halloween", 2018): "b99", ("twin", 2000): None},
+    "show_guid": {"tmdb://800": "bs1"},
+    "show_title": {("bluey", 2018): "bs1", ("dup", 2001): None},
+    "episode": {("bs1", 2, 37): "be1"},
+}
+
+
 @pytest.fixture
 def fake(monkeypatch):
-    state = {"iter_calls": [], "playlists": {}, "added": [], "removed": [], "deleted": []}
+    state = {"iter_calls": [], "playlists": {}, "added": [], "removed": [], "deleted": [],
+             "bplaylists": {}, "badded": [], "bremoved": [], "backup_on": False,
+             "backup_down": False, "ident_calls": []}
     pc = playlists.plex_client
     monkeypatch.setattr(pc, "libraries", lambda: LIBS)
     monkeypatch.setattr(pc, "count", lambda key, libtype: len(ITEMS.get((key, libtype), [])))
@@ -58,35 +78,56 @@ def fake(monkeypatch):
         yield from ITEMS.get((key, libtype), [])
 
     monkeypatch.setattr(pc, "iter_items", iter_items)
-    monkeypatch.setattr(pc, "playlist_state",
-                        lambda name: state["playlists"].get(name, (None, set())))
+    def book(server):
+        if server == "backup" and state["backup_down"]:
+            raise PlexError("backup unreachable")
+        return state["playlists"] if server == "primary" else state["bplaylists"]
 
-    def add(name, keys):
-        pid, members = state["playlists"].get(name, (None, set()))
+    monkeypatch.setattr(pc, "playlist_state",
+                        lambda name, server="primary": book(server).get(name, (None, set())))
+
+    def add(name, keys, server="primary"):
+        b = book(server)
+        pid, members = b.get(name, (None, set()))
         created = pid is None
-        pid = pid or f"pl{len(state['playlists']) + 1}"
-        state["playlists"][name] = (pid, members | set(keys))
-        state["added"].append((name, list(keys)))
+        pid = pid or f"{'b' if server == 'backup' else ''}pl{len(b) + 1}"
+        b[name] = (pid, members | set(keys))
+        state["added" if server == "primary" else "badded"].append((name, list(keys)))
         return pid, created
 
     monkeypatch.setattr(pc, "add_to_playlist", add)
 
-    def remove(pid, keys):
-        state["removed"].append((pid, list(keys)))
-        for name, (p, members) in list(state["playlists"].items()):
+    def remove(pid, keys, server="primary"):
+        b = book(server)
+        state["removed" if server == "primary" else "bremoved"].append((pid, list(keys)))
+        for name, (p, members) in list(b.items()):
             if p == pid:
-                state["playlists"][name] = (p, members - set(keys))
+                b[name] = (p, members - set(keys))
 
-    def delete_if_empty(pid):
-        for name, (p, members) in list(state["playlists"].items()):
+    def delete_if_empty(pid, server="primary"):
+        b = book(server)
+        for name, (p, members) in list(b.items()):
             if p == pid and not members:
-                del state["playlists"][name]
+                del b[name]
                 state["deleted"].append(pid)
                 return True
         return False
 
     monkeypatch.setattr(pc, "remove_from_playlist", remove)
     monkeypatch.setattr(pc, "delete_playlist_if_empty", delete_if_empty)
+    monkeypatch.setattr(pc, "backup_configured", lambda: state["backup_on"])
+
+    def identities(keys):
+        state["ident_calls"].append(list(keys))
+        return {k: IDENT[k] for k in keys if k in IDENT}
+
+    def backup_index(movies, episodes):
+        if state["backup_down"]:
+            raise PlexError("backup unreachable")
+        return BINDEX
+
+    monkeypatch.setattr(pc, "identities", identities)
+    monkeypatch.setattr(pc, "backup_index", backup_index)
 
     monkeypatch.setattr(playlists.themes, "get_theme",
                         lambda n: THEME if n.lower() == "halloween" else None)
@@ -350,3 +391,130 @@ def test_apply_unexpected_error_still_logs(fake, undo_dir, monkeypatch):
     monkeypatch.setattr(playlists.plex_client, "add_to_playlist", flaky)
     last = apply([{"name": "P", "keys": ["k1"]}, {"name": "Q", "keys": ["k2"]}])[-1]
     assert last == {"error": "socket closed", "log": "playlist-0001.json"}
+
+
+# --- backup server ------------------------------------------------------------
+
+def test_match_backup_movie_by_guid_then_title_year():
+    assert playlists.match_backup(IDENT["11"], BINDEX) == "b11"
+    assert playlists.match_backup(IDENT["13"], BINDEX) == "b13"  # no IDs: title + year
+    assert playlists.match_backup({"type": "movie", "guids": [], "title": "CARS",
+                                   "year": 2006}, BINDEX) == "b13"  # case-insensitive
+
+
+def test_match_backup_no_guess_on_title_only():
+    assert playlists.match_backup(IDENT["21"], BINDEX) is None  # same title, other year
+    assert playlists.match_backup({"type": "movie", "guids": [], "title": "Twin",
+                                   "year": 2000}, BINDEX) is None  # ambiguous on backup
+
+
+def test_match_backup_episode_via_show():
+    assert playlists.match_backup(IDENT["e1"], BINDEX) == "be1"
+    by_title = dict(IDENT["e1"], show_guids=[])
+    assert playlists.match_backup(by_title, BINDEX) == "be1"
+    assert playlists.match_backup(dict(IDENT["e1"], episode=99), BINDEX) is None
+    assert playlists.match_backup(dict(IDENT["e1"], show_guids=[], show_title="Dup",
+                                       show_year=2001), BINDEX) is None
+
+
+MOVIES = {"name": "M", "keys": ["11", "12", "21"],
+          "titles": {"11": "The Great Pumpkin", "12": "Hocus Pocus", "21": "Halloween"}}
+TV = {"name": "T", "keys": ["e1"], "titles": {"e1": "Bin Night"}}
+
+
+def test_apply_mirrors_to_backup_with_mapped_keys_and_logs_server(fake, undo_dir):
+    fake["backup_on"] = True
+    done = apply([MOVIES, TV])[-1]
+    assert fake["added"] == [("M", ["11", "12", "21"]), ("T", ["e1"])]
+    assert fake["badded"] == [("M", ["b11", "b12"]), ("T", ["be1"])]
+    assert done["added"] == 4  # primary count, as before
+    assert done["backup"] == {"added": 3, "missing": ["Halloween"], "playlists": [
+        {"name": "M", "added": 2, "created": True}, {"name": "T", "added": 1, "created": True}]}
+    entries = json.loads((undo_dir / done["log"]).read_text(encoding="utf-8"))
+    backup = [e for e in entries if e.get("server") == "backup"]
+    assert [(e["playlist"], e["key"], e["title"], e["created"]) for e in backup] == [
+        ("M", "b11", "The Great Pumpkin", True), ("M", "b12", "Hocus Pocus", True),
+        ("T", "be1", "Bin Night", True)]
+    assert len(entries) == 7 and all("server" not in e for e in entries[:4])
+
+
+def test_apply_backup_skips_items_already_there(fake, undo_dir):
+    fake["backup_on"] = True
+    fake["bplaylists"]["M"] = ("bpl9", {"b11"})
+    done = apply([{"name": "M", "keys": ["11", "12"]}])[-1]
+    assert fake["badded"] == [("M", ["b12"])]
+    assert done["backup"]["playlists"] == [{"name": "M", "added": 1, "created": False}]
+
+
+def test_apply_backup_gets_items_primary_already_had(fake, undo_dir):
+    fake["backup_on"] = True
+    fake["playlists"]["M"] = ("pl7", {"11"})
+    done = apply([{"name": "M", "keys": ["11"], "titles": {"11": "The Great Pumpkin"}}])[-1]
+    assert fake["added"] == [] and fake["badded"] == [("M", ["b11"])]
+    assert done["added"] == 0 and done["backup"]["added"] == 1
+    entries = json.loads((undo_dir / done["log"]).read_text(encoding="utf-8"))
+    assert [(e["server"], e["key"]) for e in entries] == [("backup", "b11")]
+
+
+def test_apply_reports_missing_on_backup(fake, undo_dir):
+    fake["backup_on"] = True
+    done = apply([{"name": "M", "keys": ["21", "404"], "titles": {"21": "Halloween"}}])[-1]
+    assert fake["badded"] == []
+    assert done["backup"] == {"added": 0, "missing": ["Halloween", "404"],
+                              "playlists": [{"name": "M", "added": 0, "created": False}]}
+
+
+def test_apply_backup_not_configured_is_none(fake, undo_dir):
+    done = apply([MOVIES])[-1]
+    assert done["backup"] is None and fake["ident_calls"] == [] and fake["badded"] == []
+
+
+def test_apply_backup_unreachable_keeps_primary(fake, undo_dir):
+    fake["backup_on"] = fake["backup_down"] = True
+    done = apply([MOVIES])[-1]
+    assert done["done"] is True and done["added"] == 3
+    assert done["backup"] == {"error": "backup unreachable"}
+    assert fake["playlists"]["M"][1] == {"11", "12", "21"}
+    entries = json.loads((undo_dir / done["log"]).read_text(encoding="utf-8"))
+    assert len(entries) == 3 and all("server" not in e for e in entries)
+
+
+def test_undo_reverses_both_servers(fake, undo_dir):
+    fake["backup_on"] = True
+    apply([MOVIES, TV])
+    out = playlists.undo_last()
+    assert out == {"removed": 7, "deleted_playlists": ["M", "T", "M (backup)", "T (backup)"],
+                   "log": "playlist-0001.json"}
+    assert fake["playlists"] == {} and fake["bplaylists"] == {}
+    assert (undo_dir / "playlist-0001.json.undone").exists()
+
+
+def test_undo_backup_down_keeps_backup_entries_for_retry(fake, undo_dir):
+    fake["backup_on"] = True
+    apply([MOVIES, TV])
+    fake["backup_down"] = True
+    out = playlists.undo_last()
+    assert out["removed"] == 4 and out["deleted_playlists"] == ["M", "T"]
+    assert out["backup_error"] == "backup unreachable" and out["pending"] == 3
+    assert fake["playlists"] == {}
+    left = json.loads((undo_dir / "playlist-0001.json").read_text(encoding="utf-8"))
+    assert [e["server"] for e in left] == ["backup"] * 3
+
+    fake["backup_down"] = False
+    out = playlists.undo_last()
+    assert out == {"removed": 3, "deleted_playlists": ["M (backup)", "T (backup)"],
+                   "log": "playlist-0001.json"}
+    assert fake["bplaylists"] == {} and fake["removed"] == [("pl1", ["11", "12", "21"]),
+                                                            ("pl2", ["e1"])]
+    assert (undo_dir / "playlist-0001.json.undone").exists()
+
+
+def test_undo_old_log_without_server_field_is_primary(fake, undo_dir):
+    fake["playlists"]["Old"] = ("pl5", {"x"})
+    undo_dir.mkdir()
+    (undo_dir / "playlist-0001.json").write_text(json.dumps([
+        {"playlist": "Old", "playlist_key": "pl5", "created": True, "key": "x", "title": "X",
+         "ts": "t"}]), encoding="utf-8")
+    out = playlists.undo_last()
+    assert out == {"removed": 1, "deleted_playlists": ["Old"], "log": "playlist-0001.json"}
+    assert fake["removed"] == [("pl5", ["x"])] and fake["bremoved"] == []
