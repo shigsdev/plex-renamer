@@ -185,22 +185,28 @@ def _write_log(entries: list[dict], name: str | None = None) -> str | None:
 def match_backup(ident: dict, index: dict) -> str | None:
     """The backup server's key for a primary item, or None. Matches on a shared
     TMDB/IMDb/TVDB ID, else on exact title (any case) + year; never guesses."""
-    def find(guids, title, year, by_guid, by_title):
-        for g in guids:
-            if g in by_guid:
-                return by_guid[g]
-        if not title or year is None:  # title alone is a guess
-            return None
-        return by_title.get((title.casefold(), year))
-
     if ident["type"] == "movie":
-        return find(ident["guids"], ident["title"], ident["year"],
-                    index["movie_guid"], index["movie_title"])
-    show = find(ident["show_guids"], ident["show_title"], ident["show_year"],
-                index["show_guid"], index["show_title"])
+        return _find(ident["guids"], ident["title"], ident["year"],
+                     index["movie_guid"], index["movie_title"])
+    show = _backup_show(ident, index)
     if show is None or ident["season"] is None or ident["episode"] is None:
         return None
     return index["episode"].get((show, ident["season"], ident["episode"]))
+
+
+def _find(guids, title, year, by_guid, by_title) -> str | None:
+    for g in guids:
+        if g in by_guid:
+            return by_guid[g]
+    if not title or year is None:  # title alone is a guess
+        return None
+    return by_title.get((title.casefold(), year))
+
+
+def _backup_show(ident: dict, index: dict) -> str | None:
+    """The backup's key for an episode's show, or None."""
+    return _find(ident["show_guids"], ident["show_title"], ident["show_year"],
+                 index["show_guid"], index["show_title"])
 
 
 def _mirror_to_backup(requests: list[dict], entries: list[dict], save) -> dict:
@@ -225,8 +231,11 @@ def _mirror_to_backup(requests: list[dict], entries: list[dict], save) -> dict:
             return out
         ident = plex_client.identities([k for _, _, keys in wanted for k in keys])
         kinds = {i["type"] for i in ident.values()}
-        index = plex_client.backup_index(movies="movie" in kinds,
-                                         episodes="episode" in kinds)
+        index = plex_client.backup_index(movies="movie" in kinds, shows="episode" in kinds)
+        shows = {s for i in ident.values() if i["type"] == "episode"
+                 if (s := _backup_show(i, index)) is not None}
+        if shows:  # episodes of just these shows, not the whole library
+            index = {**index, "episode": plex_client.backup_episodes(sorted(shows))}
         for name, titles, keys in wanted:
             _, members = plex_client.playlist_state(name, server="backup")
             mapped: dict[str, str] = {}  # backup key -> primary key

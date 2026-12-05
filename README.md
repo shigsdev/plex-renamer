@@ -223,6 +223,10 @@ the libraries you choose. The page talks to your Plex server, so it needs
    season and episode number. Anything the backup doesn't have is listed and
    never guessed. If the backup is offline, the primary still gets its
    playlist and the result says the backup was skipped.
+   - **Speed:** each Create reads the backup's movie and show lists, then the
+     episodes of only the shows in the playlist. On a library of about 8,000
+     movies and 3,000 shows that's roughly 20 seconds, shown as "Copying to
+     the backup Plex server…".
    - **Catching up:** the backup's playlist gets everything in the primary's
      playlist of that name, not just the new matches. After a "Backup skipped",
      or for playlists made before the backup was set up, run the search again

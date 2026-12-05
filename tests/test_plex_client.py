@@ -75,6 +75,11 @@ class FakeServer:
         self.playlists_by_title = {}
 
     def fetchItems(self, ekey, **kw):
+        self.fetch_calls = getattr(self, "fetch_calls", []) + [ekey]
+        if ekey.endswith("/allLeaves"):  # every episode of one show
+            show = int(ekey.split("/")[-2])
+            return [i for s in self.library.sections() for i in s.items
+                    if getattr(i, "grandparentRatingKey", None) == show]
         keys = ekey.rsplit("/", 1)[-1].split(",")
         # Real Plex doesn't promise request order; return it reversed.
         return [self.items_by_key[int(k)] for k in reversed(keys) if int(k) in self.items_by_key]
@@ -328,18 +333,56 @@ def test_backup_index_maps_guid_title_and_episode(monkeypatch):
     b = FakeServer([movies, shows, FakeSection(9, "Music", "artist")])
     monkeypatch.setattr(plex_client, "_cached_servers", {"backup": b})
 
-    idx = plex_client.backup_index(movies=True, episodes=True)
+    idx = plex_client.backup_index(movies=True, shows=True)
     assert idx["movie_guid"] == {"tmdb://500": "101", "imdb://tt1": "101"}
     assert idx["movie_title"][("hocus pocus", 1993)] == "101"
     assert idx["movie_title"][("twin", 2000)] is None  # two different items: ambiguous
     assert idx["show_guid"] == {"tvdb://9": "200"}
     assert idx["show_title"] == {("bluey", 2018): "200"}
-    assert idx["episode"] == {("200", 2, 37): "201"}
+    # Episodes aren't read library-wide (93k on the owner's backup took ~2 min):
+    # backup_episodes() fetches them for just the shows a playlist needs.
+    assert idx["episode"] == {}
+    assert all(libtype != "episode" for libtype, _, _ in shows.search_calls)
 
     movies.search_calls.clear()
     shows.search_calls.clear()
-    idx = plex_client.backup_index(movies=True, episodes=False)
-    assert shows.search_calls == [] and idx["episode"] == {}
+    idx = plex_client.backup_index(movies=True, shows=False)
+    assert shows.search_calls == [] and idx["show_guid"] == {}
+
+
+def test_backup_episodes_reads_only_the_given_shows(monkeypatch):
+    def ep(key, show, season, number):
+        return NS(ratingKey=key, type="episode", title="", summary="", parentIndex=season,
+                  index=number, grandparentRatingKey=show)
+
+    shows = FakeSection(8, "Telly", "show", [
+        ep(201, 200, 2, 37), ep(202, 200, 2, 38),
+        ep(203, 200, 2, 38),  # the same S2E38 twice (two versions): ambiguous
+        ep(301, 300, 1, 1),   # another show: not asked for
+        ep(202, 200, None, None)])
+    b = FakeServer([shows])
+    monkeypatch.setattr(plex_client, "_cached_servers", {"backup": b})
+
+    got = plex_client.backup_episodes(["200"])
+    assert got == {("200", 2, 37): "201", ("200", 2, 38): None, ("200", None, None): "202"}
+    assert b.fetch_calls == ["/library/metadata/200/allLeaves"]  # one request per show
+    assert shows.search_calls == []  # no library-wide episode read
+
+    b.fetch_calls = []
+    assert plex_client.backup_episodes([]) == {} and b.fetch_calls == []
+
+
+def test_backup_server_gets_a_longer_timeout(monkeypatch):
+    made = []
+    monkeypatch.setattr("plexapi.server.PlexServer",
+                        lambda url, token, timeout: made.append(timeout) or NS())
+    monkeypatch.setattr(plex_client, "_cached_servers", {})
+    monkeypatch.setenv("PLEX_URL", "http://p:32400")
+    monkeypatch.setenv("PLEX_TOKEN", TOKEN)
+    monkeypatch.setenv("PLEX_BACKUP_URL", "http://b:32400")
+    plex_client._server("primary")
+    plex_client._server("backup")
+    assert made == [20, 60]  # a slow backup page once took >20s
 
 
 def test_playlist_items_keeps_playlist_order(server):
@@ -348,9 +391,9 @@ def test_playlist_items_keeps_playlist_order(server):
     assert plex_client.playlist_items("P") == ["13", "11"]
 
 
-def test_backup_index_episodes_only(monkeypatch):
+def test_backup_index_shows_only(monkeypatch):
     movies = FakeSection(7, "Films", "movie", [])
     shows = FakeSection(8, "Telly", "show", [])
     monkeypatch.setattr(plex_client, "_cached_servers", {"backup": FakeServer([movies, shows])})
-    plex_client.backup_index(movies=False, episodes=True)
+    plex_client.backup_index(movies=False, shows=True)
     assert movies.search_calls == [] and shows.search_calls
