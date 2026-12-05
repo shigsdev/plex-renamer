@@ -295,7 +295,8 @@ $("#apply").addEventListener("click", async () => {
     showBanner(`Plex error: ${final.error}.` + (final.log ? " What was already added can be undone." : ""), "err");
   } else {
     const parts = final.playlists.map((p) => `${p.added} → "${p.name}"${p.created ? " (new)" : ""}`);
-    showBanner(`✓ Done. Added ${final.added} item(s): ${parts.join("; ")}.`);
+    showBanner(`✓ Done. Added ${final.added} item(s): ${parts.join("; ")}.` + backupNote(final.backup),
+      final.backup && final.backup.error ? "err" : "ok");
     for (const g of GROUPS)
       for (const it of g.items) if (it.ticked) { it.in_playlist = true; it.ticked = false; }
     for (const g of GROUPS) { g.exists = true; g.already = g.items.filter((it) => it.in_playlist).length; }
@@ -304,6 +305,19 @@ $("#apply").addEventListener("click", async () => {
   $("#apply").disabled = false;
   updateCount();
 });
+
+/* The backup server's part of an apply result (null = no backup set up). */
+function backupNote(b) {
+  if (!b) return "";
+  if (b.error) return ` Backup skipped: ${b.error}.`;
+  let note = ` Backup: added ${b.added}.`;
+  if (b.missing.length) {
+    const shown = b.missing.slice(0, 10).join(", ");
+    const more = b.missing.length > 10 ? ` and ${b.missing.length - 10} more` : "";
+    note += ` Not on the backup: ${shown}${more}.`;
+  }
+  return note;
+}
 
 /* ---- undo ---- */
 $("#undo").addEventListener("click", async () => {
@@ -320,7 +334,10 @@ $("#undo").addEventListener("click", async () => {
   }
   if (!r.ok) { showBanner(data.error || "Undo failed.", data.error === "Nothing to undo." ? "ok" : "err"); return; }
   const del = data.deleted_playlists.length ? ` Deleted: ${data.deleted_playlists.join(", ")}.` : "";
-  showBanner(`↩ Undone: removed ${data.removed} item(s).${del} Run the search again to refresh the list.`);
+  const retry = data.backup_error
+    ? ` The backup wasn't undone yet (${data.backup_error}); click Undo again to retry.` : "";
+  showBanner(`↩ Undone: removed ${data.removed} item(s).${del}${retry} Run the search again to refresh the list.`,
+    data.backup_error ? "err" : "ok");
 });
 
 loadThemes();
