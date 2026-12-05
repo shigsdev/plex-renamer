@@ -222,9 +222,15 @@ the libraries you choose. The page talks to your Plex server, so it needs
    or TVDB ID, or else by exact title and year. Episodes are found by show,
    season and episode number. Anything the backup doesn't have is listed and
    never guessed. If the backup is offline, the primary still gets its
-   playlist and the result says the backup was skipped. Undo reverses both
-   servers. If the backup is down at Undo time, its part is kept, and the next
-   Undo click retries it.
+   playlist and the result says the backup was skipped.
+   - **Catching up:** the backup's playlist gets everything in the primary's
+     playlist of that name, not just the new matches. After a "Backup skipped",
+     or for playlists made before the backup was set up, run the search again
+     and click **Create / update**. It works even with nothing new ticked.
+   - **Undo** reverses both servers. If the backup is down at Undo time, its
+     part is kept, and the next Undo click retries it. If that server is gone
+     for good, remove `PLEX_BACKUP_URL` from `.env`: Undo then leaves the old
+     backup alone and carries on.
 
 ## Command line (optional)
 

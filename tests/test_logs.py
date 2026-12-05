@@ -93,3 +93,13 @@ def test_logs_lists_playlist_batches(tmp_path, monkeypatch):
         "playlist", "active", 1, "2026-11-28T10:00:00+00:00")
     assert b["entries"] == [{"from": "AC/DC: Live", "to": "Halloween – Movies (M)", "size": None}]
     assert by_id["playlist-0002.json.undone"]["status"] == "undone"
+
+
+def test_logs_marks_backup_playlist_entries(tmp_path, monkeypatch):
+    d = str(tmp_path / "undo")
+    monkeypatch.setattr(logs_mod, "UNDO_DIR", d)
+    entry = {"playlist": "P", "playlist_key": "9", "created": True, "key": "11",
+             "title": "A", "ts": "2026-12-04T10:00:00+00:00"}
+    _write(d, "playlist-0001.json", [entry, dict(entry, server="backup", key="b11")])
+    b = logs_mod.read_logs()["batches"][0]
+    assert [e["to"] for e in b["entries"]] == ["P", "P (backup)"]
