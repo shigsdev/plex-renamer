@@ -7,7 +7,10 @@ A thin wrapper over PlexAPI that returns plain dicts, so the rest of the app
 ``PlexError`` with the token scrubbed from the message.
 
 Config (from .env): ``PLEX_URL`` (e.g. http://127.0.0.1:32400) and ``PLEX_TOKEN``.
-The token is never logged, returned, or sent to the browser.
+Optional backup server: ``PLEX_BACKUP_URL`` and ``PLEX_BACKUP_TOKEN`` (defaults to
+``PLEX_TOKEN``, which works when both servers are on the same Plex account).
+Functions that write take ``server="primary"|"backup"``. Neither token is ever
+logged, returned, or sent to the browser.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ from collections.abc import Iterator
 import plexapi.base
 from plexapi.exceptions import NotFound
 
-_cached_server = None
+_cached_servers: dict = {}  # "primary"/"backup" -> PlexServer
 _FETCH_CHUNK = 200
 _ADD_CHUNK = 200  # rating keys per Plex request (they all go in one URL)
 
@@ -44,11 +47,17 @@ def configured() -> bool:
     return bool(os.environ.get("PLEX_URL") and os.environ.get("PLEX_TOKEN"))
 
 
+def backup_configured() -> bool:
+    return bool(os.environ.get("PLEX_BACKUP_URL")
+                and (os.environ.get("PLEX_BACKUP_TOKEN") or os.environ.get("PLEX_TOKEN")))
+
+
 def scrub(msg: str) -> str:
-    """Remove the Plex token from a message."""
-    token = os.environ.get("PLEX_TOKEN")
-    if token:
-        msg = msg.replace(token, "***")
+    """Remove both Plex tokens (primary and backup) from a message."""
+    for var in ("PLEX_TOKEN", "PLEX_BACKUP_TOKEN"):
+        token = os.environ.get(var)
+        if token:
+            msg = msg.replace(token, "***")
     return msg
 
 
@@ -64,27 +73,35 @@ def _wrap(fn):
     return inner
 
 
-def _server():
-    global _cached_server
-    if _cached_server is None:
-        if not configured():
-            raise PlexError("Plex isn't set up: add PLEX_URL and PLEX_TOKEN to .env.")
+def _server(which: str = "primary"):
+    srv = _cached_servers.get(which)
+    if srv is None:
+        if which == "backup":
+            if not backup_configured():
+                raise PlexError("The backup Plex server isn't set up: "
+                                "add PLEX_BACKUP_URL to .env.")
+            url = os.environ["PLEX_BACKUP_URL"]
+            token = os.environ.get("PLEX_BACKUP_TOKEN") or os.environ["PLEX_TOKEN"]
+        else:
+            if not configured():
+                raise PlexError("Plex isn't set up: add PLEX_URL and PLEX_TOKEN to .env.")
+            url, token = os.environ["PLEX_URL"], os.environ["PLEX_TOKEN"]
         from plexapi.server import PlexServer
-        _cached_server = PlexServer(os.environ["PLEX_URL"], os.environ["PLEX_TOKEN"], timeout=20)
-    return _cached_server
+        srv = _cached_servers[which] = PlexServer(url, token, timeout=20)
+    return srv
 
 
-def _section(library_key: str):
-    for s in _server().library.sections():
+def _section(library_key: str, server: str = "primary"):
+    for s in _server(server).library.sections():
         if str(s.key) == str(library_key):
             return s
     raise PlexError(f"Unknown library: {library_key}")
 
 
 @_wrap
-def libraries() -> list[dict]:
+def libraries(server: str = "primary") -> list[dict]:
     return [{"key": str(s.key), "title": s.title, "type": s.type}
-            for s in _server().library.sections() if s.type in ("movie", "show")]
+            for s in _server(server).library.sections() if s.type in ("movie", "show")]
 
 
 @_wrap
@@ -124,9 +141,10 @@ def _to_dict(item, libtype: str) -> dict:
             "tmdb_id": _tmdb_id(guids), "guids": guids}
 
 
-def iter_items(library_key: str, libtype: str, page_size: int = 500) -> Iterator[dict]:
+def iter_items(library_key: str, libtype: str, page_size: int = 500,
+               server: str = "primary") -> Iterator[dict]:
     """Every movie/show/episode in a library, fetched a page at a time."""
-    section = _wrap(_section)(library_key)
+    section = _wrap(_section)(library_key, server)
     search = _wrap(section.search)
     to_dict = _wrap(_to_dict)  # attribute reads can still hit the network
     start = 0
@@ -140,52 +158,52 @@ def iter_items(library_key: str, libtype: str, page_size: int = 500) -> Iterator
         start += page_size
 
 
-def _playlist(name: str):
+def _playlist(name: str, server: str = "primary"):
     try:
-        return _server().playlist(name)
+        return _server(server).playlist(name)
     except NotFound:
         return None
 
 
-def _fetch(keys: list[str]) -> list:
+def _fetch(keys: list[str], server: str = "primary") -> list:
     """Items for ``keys``, in the same order as ``keys`` (Plex doesn't promise it)."""
     by_key = {}
     for i in range(0, len(keys), _FETCH_CHUNK):
         chunk = keys[i:i + _FETCH_CHUNK]
-        for item in _server().fetchItems("/library/metadata/" + ",".join(chunk)):
+        for item in _server(server).fetchItems("/library/metadata/" + ",".join(chunk)):
             by_key[str(item.ratingKey)] = item
     return [by_key[k] for k in keys if k in by_key]
 
 
-def _playlist_by_key(playlist_key: str):
-    return _server().fetchItem(f"/playlists/{playlist_key}")
+def _playlist_by_key(playlist_key: str, server: str = "primary"):
+    return _server(server).fetchItem(f"/playlists/{playlist_key}")
 
 
 @_wrap
-def playlist_state(name: str) -> tuple[str | None, set[str]]:
-    pl = _playlist(name)
+def playlist_state(name: str, server: str = "primary") -> tuple[str | None, set[str]]:
+    pl = _playlist(name, server)
     if pl is None:
         return None, set()
     return str(pl.ratingKey), {str(i.ratingKey) for i in pl.items()}
 
 
 @_wrap
-def add_to_playlist(name: str, keys: list[str]) -> tuple[str, bool]:
-    items = _fetch(keys)
+def add_to_playlist(name: str, keys: list[str], server: str = "primary") -> tuple[str, bool]:
+    items = _fetch(keys, server)
     chunks = [items[i:i + _ADD_CHUNK] for i in range(0, len(items), _ADD_CHUNK)]
-    pl = _playlist(name)
+    pl = _playlist(name, server)
     created = pl is None
     if created:
-        pl = _server().createPlaylist(name, items=chunks.pop(0) if chunks else [])
+        pl = _server(server).createPlaylist(name, items=chunks.pop(0) if chunks else [])
     for chunk in chunks:
         pl.addItems(chunk)
     return str(pl.ratingKey), created
 
 
 @_wrap
-def remove_from_playlist(playlist_key: str, keys: list[str]) -> None:
+def remove_from_playlist(playlist_key: str, keys: list[str], server: str = "primary") -> None:
     try:
-        pl = _playlist_by_key(playlist_key)
+        pl = _playlist_by_key(playlist_key, server)
     except NotFound:
         return  # deleted in Plex already: nothing of ours left to remove
     wanted = {str(k) for k in keys}
@@ -195,12 +213,76 @@ def remove_from_playlist(playlist_key: str, keys: list[str]) -> None:
 
 
 @_wrap
-def delete_playlist_if_empty(playlist_key: str) -> bool:
+def delete_playlist_if_empty(playlist_key: str, server: str = "primary") -> bool:
     try:
-        pl = _playlist_by_key(playlist_key)
+        pl = _playlist_by_key(playlist_key, server)
     except NotFound:
         return False
     if pl.items():
         return False
     pl.delete()
     return True
+
+
+# ---------------------------------------------------------------------------
+# Matching items across servers (rating keys differ from server to server)
+# ---------------------------------------------------------------------------
+
+@_wrap
+def identities(keys: list[str]) -> dict[str, dict]:
+    """What identifies each primary item on another server: IDs, title, year;
+    for an episode, its show's and its season/episode number. Unknown keys are
+    left out."""
+    items = _fetch([str(k) for k in keys])
+    show_keys = list(dict.fromkeys(str(i.grandparentRatingKey) for i in items
+                                   if getattr(i, "type", None) == "episode"))
+    shows = {str(s.ratingKey): s for s in _fetch(show_keys)} if show_keys else {}
+    out: dict[str, dict] = {}
+    for i in items:
+        kind = getattr(i, "type", None)
+        if kind == "movie":
+            out[str(i.ratingKey)] = {"type": "movie", "guids": _guids(i),
+                                     "title": i.title or "", "year": i.year}
+        elif kind == "episode":
+            show = shows.get(str(i.grandparentRatingKey))
+            if show is not None:
+                out[str(i.ratingKey)] = {
+                    "type": "episode", "show_guids": _guids(show),
+                    "show_title": show.title or "", "show_year": show.year,
+                    "season": i.parentIndex, "episode": i.index}
+    return out
+
+
+def _title_key(title: str, year) -> tuple[str, int | None]:
+    return (title or "").casefold(), year
+
+
+def _put_unique(index: dict, key, value: str) -> None:
+    """Map ``key`` to ``value``; two different values make it ambiguous (None)."""
+    if key in index and index[key] != value:
+        index[key] = None
+    else:
+        index.setdefault(key, value)
+
+
+@_wrap
+def backup_index(movies: bool, episodes: bool) -> dict:
+    """Look-up tables for every movie/show library on the backup server, so
+    approved primary items can be found there. Reads each library once."""
+    idx: dict = {"movie_guid": {}, "movie_title": {}, "show_guid": {}, "show_title": {},
+                 "episode": {}}
+    for lib in libraries(server="backup"):
+        if lib["type"] == "movie" and movies:
+            for m in iter_items(lib["key"], "movie", server="backup"):
+                for g in m["guids"]:
+                    idx["movie_guid"].setdefault(g, m["key"])
+                _put_unique(idx["movie_title"], _title_key(m["title"], m["year"]), m["key"])
+        elif lib["type"] == "show" and episodes:
+            for s in iter_items(lib["key"], "show", server="backup"):
+                for g in s["guids"]:
+                    idx["show_guid"].setdefault(g, s["key"])
+                _put_unique(idx["show_title"], _title_key(s["title"], s["year"]), s["key"])
+            for e in iter_items(lib["key"], "episode", server="backup"):
+                _put_unique(idx["episode"], (e["show_key"], e["season"], e["episode"]),
+                            e["key"])
+    return idx
