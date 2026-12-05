@@ -124,13 +124,20 @@ def fake(monkeypatch):
         state["ident_calls"].append(list(keys))
         return {k: IDENT[k] for k in keys if k in IDENT}
 
-    def backup_index(movies, episodes):
+    def backup_index(movies, shows):
         if state["backup_down"]:
             raise PlexError("backup unreachable")
-        return BINDEX
+        state["index_calls"].append((movies, shows))
+        return {**BINDEX, "episode": {}}  # like the real one: episodes come separately
 
+    def backup_episodes(show_keys):
+        state["episode_calls"].append(list(show_keys))
+        return {k: v for k, v in BINDEX["episode"].items() if k[0] in show_keys}
+
+    state["index_calls"], state["episode_calls"] = [], []
     monkeypatch.setattr(pc, "identities", identities)
     monkeypatch.setattr(pc, "backup_index", backup_index)
+    monkeypatch.setattr(pc, "backup_episodes", backup_episodes)
 
     monkeypatch.setattr(playlists.themes, "get_theme",
                         lambda n: THEME if n.lower() == "halloween" else None)
@@ -441,6 +448,25 @@ def test_apply_mirrors_to_backup_with_mapped_keys_and_logs_server(fake, undo_dir
     assert len(entries) == 7 and all("server" not in e for e in entries[:4])
 
 
+def test_apply_backup_reads_episodes_only_for_shows_in_the_playlist(fake, undo_dir):
+    fake["backup_on"] = True
+    unmatched = {"e9": dict(IDENT["e1"], show_guids=[], show_title="Nope")}
+    IDENT.update(unmatched)
+    try:
+        apply([dict(TV, keys=["e1", "e9"])])
+    finally:
+        del IDENT["e9"]
+    assert fake["index_calls"] == [(False, True)]  # shows, not movies
+    assert fake["episode_calls"] == [["bs1"]]  # just Bluey's, never the whole library
+    assert fake["badded"] == [("T", ["be1"])]
+
+
+def test_apply_backup_movies_only_reads_no_episodes(fake, undo_dir):
+    fake["backup_on"] = True
+    apply([MOVIES])
+    assert fake["index_calls"] == [(True, False)] and fake["episode_calls"] == []
+
+
 def test_apply_backup_skips_items_already_there(fake, undo_dir):
     fake["backup_on"] = True
     fake["bplaylists"]["M"] = ("bpl9", {"b11"})
@@ -587,7 +613,7 @@ def test_apply_scrubs_unexpected_backup_error(fake, undo_dir, monkeypatch):
     monkeypatch.setenv("PLEX_BACKUP_TOKEN", "bk-tok")
     fake["backup_on"] = True
 
-    def boom(movies, episodes):
+    def boom(movies, shows):
         raise ConnectionError("refused ?X-Plex-Token=bk-tok")
 
     monkeypatch.setattr(playlists.plex_client, "backup_index", boom)

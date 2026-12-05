@@ -82,12 +82,14 @@ def _server(which: str = "primary"):
                                 "add PLEX_BACKUP_URL to .env.")
             url = os.environ["PLEX_BACKUP_URL"]
             token = os.environ.get("PLEX_BACKUP_TOKEN") or os.environ["PLEX_TOKEN"]
+            timeout = 60  # a backup box can be slow to answer; it never blocks the primary
         else:
             if not configured():
                 raise PlexError("Plex isn't set up: add PLEX_URL and PLEX_TOKEN to .env.")
             url, token = os.environ["PLEX_URL"], os.environ["PLEX_TOKEN"]
+            timeout = 20
         from plexapi.server import PlexServer
-        srv = _cached_servers[which] = PlexServer(url, token, timeout=20)
+        srv = _cached_servers[which] = PlexServer(url, token, timeout=timeout)
     return srv
 
 
@@ -274,9 +276,11 @@ def _put_unique(index: dict, key, value: str) -> None:
 
 
 @_wrap
-def backup_index(movies: bool, episodes: bool) -> dict:
+def backup_index(movies: bool, shows: bool) -> dict:
     """Look-up tables for every movie/show library on the backup server, so
-    approved primary items can be found there. Reads each library once."""
+    approved primary items can be found there. Reads each library once.
+    ``episode`` is left empty: reading every episode is slow (tens of thousands),
+    so ``backup_episodes`` fetches them for just the shows that are needed."""
     idx: dict = {"movie_guid": {}, "movie_title": {}, "show_guid": {}, "show_title": {},
                  "episode": {}}
     for lib in libraries(server="backup"):
@@ -285,12 +289,21 @@ def backup_index(movies: bool, episodes: bool) -> dict:
                 for g in m["guids"]:
                     idx["movie_guid"].setdefault(g, m["key"])
                 _put_unique(idx["movie_title"], _title_key(m["title"], m["year"]), m["key"])
-        elif lib["type"] == "show" and episodes:
+        elif lib["type"] == "show" and shows:
             for s in iter_items(lib["key"], "show", server="backup"):
                 for g in s["guids"]:
                     idx["show_guid"].setdefault(g, s["key"])
                 _put_unique(idx["show_title"], _title_key(s["title"], s["year"]), s["key"])
-            for e in iter_items(lib["key"], "episode", server="backup"):
-                _put_unique(idx["episode"], (e["show_key"], e["season"], e["episode"]),
-                            e["key"])
     return idx
+
+
+@_wrap
+def backup_episodes(show_keys: list[str]) -> dict:
+    """``{(show_key, season, episode): key}`` for the given backup shows, one
+    request per show. A number held by two different episodes is ambiguous (None)."""
+    srv = _server("backup")
+    out: dict = {}
+    for sk in dict.fromkeys(str(k) for k in show_keys):
+        for e in srv.fetchItems(f"/library/metadata/{sk}/allLeaves"):
+            _put_unique(out, (sk, e.parentIndex, e.index), str(e.ratingKey))
+    return out
