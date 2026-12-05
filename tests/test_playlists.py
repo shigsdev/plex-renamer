@@ -53,7 +53,7 @@ IDENT = {
     "13": {"type": "movie", "guids": [], "title": "Cars", "year": 2006},
     "21": {"type": "movie", "guids": [], "title": "Halloween", "year": 1978},
     "e1": {"type": "episode", "show_guids": ["tmdb://800"], "show_title": "Bluey",
-           "show_year": 2018, "season": 2, "episode": 37},
+           "show_year": 2018, "season": 2, "episode": 37, "title": "Bluey — Bin Night"},
 }
 BINDEX = {
     "movie_guid": {"imdb://tt1": "b11", "tmdb://500": "b12"},
@@ -85,6 +85,9 @@ def fake(monkeypatch):
 
     monkeypatch.setattr(pc, "playlist_state",
                         lambda name, server="primary": book(server).get(name, (None, set())))
+    monkeypatch.setattr(pc, "playlist_items",
+                        lambda name, server="primary":
+                        sorted(book(server).get(name, (None, set()))[1]))
 
     def add(name, keys, server="primary"):
         b = book(server)
@@ -473,7 +476,8 @@ def test_apply_backup_unreachable_keeps_primary(fake, undo_dir):
     fake["backup_on"] = fake["backup_down"] = True
     done = apply([MOVIES])[-1]
     assert done["done"] is True and done["added"] == 3
-    assert done["backup"] == {"error": "backup unreachable"}
+    assert done["backup"] == {"error": "backup unreachable", "added": 0, "missing": [],
+                              "playlists": []}
     assert fake["playlists"]["M"][1] == {"11", "12", "21"}
     entries = json.loads((undo_dir / done["log"]).read_text(encoding="utf-8"))
     assert len(entries) == 3 and all("server" not in e for e in entries)
@@ -498,7 +502,8 @@ def test_undo_backup_down_keeps_backup_entries_for_retry(fake, undo_dir):
     assert out["backup_error"] == "backup unreachable" and out["pending"] == 3
     assert fake["playlists"] == {}
     left = json.loads((undo_dir / "playlist-0001.json").read_text(encoding="utf-8"))
-    assert [e["server"] for e in left] == ["backup"] * 3
+    assert len(left) == 7  # nothing dropped: the Activity log keeps the full record
+    assert [e.get("server", "primary") for e in left if not e.get("undone")] == ["backup"] * 3
 
     fake["backup_down"] = False
     out = playlists.undo_last()
@@ -518,3 +523,98 @@ def test_undo_old_log_without_server_field_is_primary(fake, undo_dir):
     out = playlists.undo_last()
     assert out == {"removed": 1, "deleted_playlists": ["Old"], "log": "playlist-0001.json"}
     assert fake["removed"] == [("pl5", ["x"])] and fake["bremoved"] == []
+
+
+# --- review fixes ---------------------------------------------------------------
+
+def test_match_backup_title_fallback_needs_a_year():
+    assert playlists.match_backup({"type": "movie", "guids": [], "title": "Home Movie",
+                                   "year": None},
+                                  dict(BINDEX, movie_title={("home movie", None): "b5"})) is None
+
+
+def test_match_backup_episode_without_numbers_is_missing():
+    index = dict(BINDEX, episode={("bs1", None, None): "bx"})
+    assert playlists.match_backup(dict(IDENT["e1"], season=None, episode=None), index) is None
+
+
+def test_apply_backup_catches_up_whole_primary_playlist(fake, undo_dir):
+    # Made while the backup was down (or before it was set up): nothing new ticked.
+    fake["playlists"]["M"] = ("pl7", {"11", "12"})
+    fake["backup_on"] = True
+    done = apply([{"name": "M", "keys": []}])[-1]
+    assert fake["added"] == [] and fake["badded"] == [("M", ["b11", "b12"])]
+    entries = json.loads((undo_dir / done["log"]).read_text(encoding="utf-8"))
+    assert [(e["key"], e["title"]) for e in entries] == [
+        ("b11", "The Great Pumpkin"), ("b12", "Hocus Pocus")]
+
+
+def test_apply_writes_primary_log_before_mirroring(fake, undo_dir, monkeypatch):
+    fake["backup_on"] = True
+    seen = {}
+    real = playlists.plex_client.identities
+
+    def spy(keys):
+        seen["log"] = sorted(os.listdir(undo_dir))
+        return real(keys)
+
+    monkeypatch.setattr(playlists.plex_client, "identities", spy)
+    events = apply([MOVIES])
+    assert seen["log"] == ["playlist-0001.json"]
+    assert {"status": "Copying to the backup Plex server…"} in events
+    assert events[-1]["log"] == "playlist-0001.json"
+    assert len(json.loads((undo_dir / "playlist-0001.json").read_text(encoding="utf-8"))) == 5
+
+
+def test_apply_backup_partial_failure_reports_what_landed(fake, undo_dir, monkeypatch):
+    fake["backup_on"] = True
+    real_add = playlists.plex_client.add_to_playlist
+
+    def flaky(name, keys, server="primary"):
+        if server == "backup" and name == "T":
+            raise PlexError("backup went away")
+        return real_add(name, keys, server=server)
+
+    monkeypatch.setattr(playlists.plex_client, "add_to_playlist", flaky)
+    done = apply([MOVIES, TV])[-1]
+    assert done["backup"] == {"error": "backup went away", "added": 2, "missing": ["Halloween"],
+                              "playlists": [{"name": "M", "added": 2, "created": True}]}
+    entries = json.loads((undo_dir / done["log"]).read_text(encoding="utf-8"))
+    assert [e["key"] for e in entries if e.get("server") == "backup"] == ["b11", "b12"]
+
+
+def test_apply_scrubs_unexpected_backup_error(fake, undo_dir, monkeypatch):
+    monkeypatch.setenv("PLEX_BACKUP_TOKEN", "bk-tok")
+    fake["backup_on"] = True
+
+    def boom(movies, episodes):
+        raise ConnectionError("refused ?X-Plex-Token=bk-tok")
+
+    monkeypatch.setattr(playlists.plex_client, "backup_index", boom)
+    done = apply([MOVIES])[-1]
+    assert "bk-tok" not in done["backup"]["error"] and "refused" in done["backup"]["error"]
+
+
+def test_undo_skips_backup_part_when_backup_no_longer_set_up(fake, undo_dir):
+    fake["backup_on"] = True
+    apply([MOVIES])
+    apply([TV])
+    fake["backup_on"] = False  # PLEX_BACKUP_URL removed: the backup is gone for good
+    out = playlists.undo_last()
+    assert out["log"] == "playlist-0002.json" and out["backup_skipped"] == 1
+    assert "backup_error" not in out and fake["bremoved"] == []
+    assert (undo_dir / "playlist-0002.json.undone").exists()
+    assert playlists.undo_last()["log"] == "playlist-0001.json"  # older batches reachable
+
+
+def test_undo_rewrite_is_atomic(fake, undo_dir, monkeypatch):
+    fake["backup_on"] = True
+    apply([MOVIES])
+    fake["backup_down"] = True
+    replaced = []
+    real_replace = os.replace
+    monkeypatch.setattr(playlists.os, "replace",
+                        lambda a, b: (replaced.append(os.path.basename(b)), real_replace(a, b)))
+    playlists.undo_last()
+    assert replaced == ["playlist-0001.json"]
+    assert not [f for f in os.listdir(undo_dir) if f.endswith(".tmp")]

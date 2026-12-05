@@ -368,6 +368,17 @@ def test_playlists_page_renders_without_secrets(client, monkeypatch):
     assert "32400" not in html
 
 
+def test_playlists_page_says_whether_backup_is_set_up(client, monkeypatch):
+    monkeypatch.setenv("PLEX_TOKEN", "sekrit")
+    monkeypatch.setenv("PLEX_BACKUP_TOKEN", "bk-sekrit")
+    monkeypatch.setenv("PLEX_BACKUP_URL", "http://10.9.9.9:32400")
+    html = client.get("/playlists").get_data(as_text=True)
+    assert 'data-backup="1"' in html
+    assert "bk-sekrit" not in html and "10.9.9.9" not in html
+    monkeypatch.delenv("PLEX_BACKUP_URL")
+    assert 'data-backup="0"' in client.get("/playlists").get_data(as_text=True)
+
+
 def test_playlists_libraries_503_when_unconfigured(client, monkeypatch):
     monkeypatch.delenv("PLEX_URL", raising=False)
     monkeypatch.delenv("PLEX_TOKEN", raising=False)

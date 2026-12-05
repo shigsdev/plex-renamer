@@ -53,7 +53,8 @@ def _classify(fname: str) -> tuple[str, str] | None:
 def _entry(kind: str, e: dict) -> dict:
     if kind == "playlist":
         # title -> playlist name; these aren't paths, so no basename().
-        return {"from": e.get("title", ""), "to": e.get("playlist", ""), "size": None}
+        to = e.get("playlist", "") + (" (backup)" if e.get("server") == "backup" else "")
+        return {"from": e.get("title", ""), "to": to, "size": None}
     return {
         "from": os.path.basename(e.get("from", "")),
         "to": os.path.basename(e.get("to", "")),

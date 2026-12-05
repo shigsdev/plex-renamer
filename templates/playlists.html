@@ -9,7 +9,7 @@
   <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='favicon.ico') }}">
   <script src="{{ url_for('static', filename='embed.js') }}"></script>
 </head>
-<body>
+<body data-backup="{{ 1 if backup_configured else 0 }}">
   <header>
     <h1>Themed Playlists <span class="nav"><a href="/">← Home Media Management</a></span></h1>
     <p class="sub">Pick a theme and the Plex libraries to search. Matches are found by

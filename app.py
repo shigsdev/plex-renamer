@@ -110,6 +110,7 @@ def api_music_scan():
 @app.get("/playlists")
 def playlists_page():
     return render_template("playlists.html", plex_configured=plex_client.configured(),
+                           backup_configured=plex_client.backup_configured(),
                            tmdb_configured=bool(os.environ.get("TMDB_API_KEY")))
 
 

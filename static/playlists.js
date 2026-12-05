@@ -261,18 +261,26 @@ function syncShowBoxes() {
   }
 }
 
+/* With a backup server set up, Create also copies each existing playlist to
+   it, so a backup that was down (or added later) can catch up with nothing new
+   ticked. */
+const BACKUP = document.body.dataset.backup === "1";
+
 function pending() {
   return GROUPS.map((g) => {
     const items = g.items.filter((it) => it.ticked && !it.in_playlist);
-    return { name: g.name.trim(), keys: items.map((it) => it.key),
+    return { name: g.name.trim(), keys: items.map((it) => it.key), exists: g.exists,
              titles: Object.fromEntries(items.map((it) => [it.key, it.show ? `${it.show} — ${it.title}` : it.title])) };
-  }).filter((p) => p.keys.length && p.name);
+  }).filter((p) => p.name && (p.keys.length || (BACKUP && p.exists)));
 }
 
 function updateCount() {
-  const n = pending().reduce((a, p) => a + p.keys.length, 0);
-  $("#tickedCount").textContent = `${n} item(s) ticked to add`;
-  $("#apply").disabled = n === 0;
+  const reqs = pending();
+  const n = reqs.reduce((a, p) => a + p.keys.length, 0);
+  $("#tickedCount").textContent = n === 0 && reqs.length
+    ? "Nothing new ticked: Create / update will copy the playlist(s) to the backup server"
+    : `${n} item(s) ticked to add`;
+  $("#apply").disabled = reqs.length === 0;
 }
 
 /* ---- create / update ---- */
@@ -285,7 +293,10 @@ $("#apply").addEventListener("click", async () => {
   let final;
   try {
     final = await streamNDJSON("/api/playlists/apply", { playlists: reqs },
-      (ev) => { if ("i" in ev) showProgress(ev.i, ev.total, `Updated "${ev.name}"`); });
+      (ev) => {
+        if (ev.status) showProgress(reqs.length, reqs.length, ev.status);
+        else if ("i" in ev) showProgress(ev.i, ev.total, `Updated "${ev.name}"`);
+      });
   } catch (e) {
     final = { error: e.message };
   }
@@ -309,8 +320,9 @@ $("#apply").addEventListener("click", async () => {
 /* The backup server's part of an apply result (null = no backup set up). */
 function backupNote(b) {
   if (!b) return "";
-  if (b.error) return ` Backup skipped: ${b.error}.`;
-  let note = ` Backup: added ${b.added}.`;
+  let note = b.error
+    ? (b.added ? ` Backup stopped partway (added ${b.added}): ${b.error}.` : ` Backup skipped: ${b.error}.`)
+    : ` Backup: added ${b.added}.`;
   if (b.missing.length) {
     const shown = b.missing.slice(0, 10).join(", ");
     const more = b.missing.length > 10 ? ` and ${b.missing.length - 10} more` : "";
@@ -334,8 +346,11 @@ $("#undo").addEventListener("click", async () => {
   }
   if (!r.ok) { showBanner(data.error || "Undo failed.", data.error === "Nothing to undo." ? "ok" : "err"); return; }
   const del = data.deleted_playlists.length ? ` Deleted: ${data.deleted_playlists.join(", ")}.` : "";
-  const retry = data.backup_error
-    ? ` The backup wasn't undone yet (${data.backup_error}); click Undo again to retry.` : "";
+  let retry = data.backup_error
+    ? ` The backup wasn't undone yet (${data.backup_error}); click Undo again to retry,`
+      + " or remove PLEX_BACKUP_URL from .env if that server is gone for good." : "";
+  if (data.backup_skipped)
+    retry += ` ${data.backup_skipped} item(s) on the old backup server were left as they are (it's no longer set up).`;
   showBanner(`↩ Undone: removed ${data.removed} item(s).${del}${retry} Run the search again to refresh the list.`,
     data.backup_error ? "err" : "ok");
 });

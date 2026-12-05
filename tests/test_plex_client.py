@@ -308,7 +308,7 @@ def test_identities_movie_and_episode(server):
     assert got == {
         "11": {"type": "movie", "guids": ["tmdb://5"], "title": "A", "year": 2000},
         "50": {"type": "episode", "show_guids": ["tvdb://9"], "show_title": "Bluey",
-               "show_year": 2018, "season": 2, "episode": 37},
+               "show_year": 2018, "season": 2, "episode": 37, "title": "Bluey — Bin Night"},
     }
 
 
@@ -340,3 +340,17 @@ def test_backup_index_maps_guid_title_and_episode(monkeypatch):
     shows.search_calls.clear()
     idx = plex_client.backup_index(movies=True, episodes=False)
     assert shows.search_calls == [] and idx["episode"] == {}
+
+
+def test_playlist_items_keeps_playlist_order(server):
+    assert plex_client.playlist_items("P") == []
+    plex_client.add_to_playlist("P", ["13", "11"])
+    assert plex_client.playlist_items("P") == ["13", "11"]
+
+
+def test_backup_index_episodes_only(monkeypatch):
+    movies = FakeSection(7, "Films", "movie", [])
+    shows = FakeSection(8, "Telly", "show", [])
+    monkeypatch.setattr(plex_client, "_cached_servers", {"backup": FakeServer([movies, shows])})
+    plex_client.backup_index(movies=False, episodes=True)
+    assert movies.search_calls == [] and shows.search_calls

@@ -188,6 +188,13 @@ def playlist_state(name: str, server: str = "primary") -> tuple[str | None, set[
 
 
 @_wrap
+def playlist_items(name: str, server: str = "primary") -> list[str]:
+    """The playlist's item keys in playlist order ([] if there's no such playlist)."""
+    pl = _playlist(name, server)
+    return [] if pl is None else [str(i.ratingKey) for i in pl.items()]
+
+
+@_wrap
 def add_to_playlist(name: str, keys: list[str], server: str = "primary") -> tuple[str, bool]:
     items = _fetch(keys, server)
     chunks = [items[i:i + _ADD_CHUNK] for i in range(0, len(items), _ADD_CHUNK)]
@@ -249,7 +256,8 @@ def identities(keys: list[str]) -> dict[str, dict]:
                 out[str(i.ratingKey)] = {
                     "type": "episode", "show_guids": _guids(show),
                     "show_title": show.title or "", "show_year": show.year,
-                    "season": i.parentIndex, "episode": i.index}
+                    "season": i.parentIndex, "episode": i.index,
+                    "title": f"{show.title or ''} — {i.title or ''}"}
     return out
 
 
