@@ -159,6 +159,17 @@ To find your token, follow Plex's support article "Finding an authentication
 token / X-Plex-Token". The token stays on your machine: it's never shown in
 the page, logged, or written to `undo_logs/`.
 
+**Backup server (optional).** If you run a second Plex server as a backup,
+add its address and every playlist the app creates is made there too:
+
+```
+PLEX_BACKUP_URL=http://192.168.1.20:32400
+PLEX_BACKUP_TOKEN=backup_token   # optional: only if it's on a different Plex account
+```
+
+Without `PLEX_BACKUP_TOKEN` the primary's token is used. That works when both
+servers are signed in to the same Plex account.
+
 Use `http://` with your server's name or LAN address (e.g.
 `http://mynas:32400`). An `https://` URL with that name fails with
 "certificate is not valid for …", because Plex's certificate is issued for a
@@ -205,6 +216,15 @@ the libraries you choose. The page talks to your Plex server, so it needs
    matches are appended at the end. Nothing already in it is removed or moved.
    **Undo last playlist change** removes exactly what the last click added, and
    deletes a playlist only if that click created it.
+5. **Backup server.** With `PLEX_BACKUP_URL` set, every Create also adds the
+   same items to a playlist with the same name on the backup. Plex gives each
+   item a different ID on each server, so items are found by their TMDB, IMDb
+   or TVDB ID, or else by exact title and year. Episodes are found by show,
+   season and episode number. Anything the backup doesn't have is listed and
+   never guessed. If the backup is offline, the primary still gets its
+   playlist and the result says the backup was skipped. Undo reverses both
+   servers. If the backup is down at Undo time, its part is kept, and the next
+   Undo click retries it.
 
 ## Command line (optional)
 
