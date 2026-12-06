@@ -1,6 +1,7 @@
 """Provider-dispatch + air-date matching tests. HTTP is mocked — no network."""
 
 import os
+import socket
 import sys
 
 import pytest
@@ -243,7 +244,76 @@ def test_tmdb_id_from_guids_tmdb_down_not_cached(tmp_path, monkeypatch):
                                  "http://api.themoviedb.org/3/x"])
 def test_http_json_only_opens_https(monkeypatch, url):
     opened = []
-    monkeypatch.setattr(metadata.urllib.request, "urlopen",
-                        lambda *a, **k: opened.append(a) or None)
+
+    class Opener:
+        def open(self, *a, **k):
+            opened.append(a)
+
+    monkeypatch.setattr(metadata, "_OPENER", Opener())
     assert metadata._http_json(url) is None
     assert opened == []
+
+
+# --- IPv4-only connections (this PC's IPv6 route to TMDB resets connections) ---
+
+def _info(ip):
+    return (socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443))
+
+
+def test_ipv4_connection_resolves_ipv4_addresses_only(monkeypatch):
+    lookups, connects = [], []
+    monkeypatch.setattr(metadata.socket, "getaddrinfo",
+                        lambda *a, **k: lookups.append(a) or [_info("3.3.3.3")])
+    monkeypatch.setattr(metadata.socket, "create_connection",
+                        lambda addr, *a: connects.append(addr) or "sock")
+    assert metadata._ipv4_connection(("api.themoviedb.org", 443), 12) == "sock"
+    assert lookups == [("api.themoviedb.org", 443, socket.AF_INET, socket.SOCK_STREAM)]
+    assert connects == [("3.3.3.3", 443)]
+
+
+def test_ipv4_connection_tries_the_next_address_when_one_fails(monkeypatch):
+    monkeypatch.setattr(metadata.socket, "getaddrinfo",
+                        lambda *a, **k: [_info("3.3.3.1"), _info("3.3.3.2")])
+
+    def connect(addr, *a):
+        if addr[0] == "3.3.3.1":
+            raise ConnectionResetError("reset")
+        return f"sock {addr[0]}"
+
+    monkeypatch.setattr(metadata.socket, "create_connection", connect)
+    assert metadata._ipv4_connection(("h", 443), 12) == "sock 3.3.3.2"
+
+
+def test_ipv4_connection_raises_the_last_error_when_every_address_fails(monkeypatch):
+    monkeypatch.setattr(metadata.socket, "getaddrinfo", lambda *a, **k: [_info("3.3.3.1")])
+
+    def connect(addr, *a):
+        raise ConnectionResetError("reset")
+
+    monkeypatch.setattr(metadata.socket, "create_connection", connect)
+    with pytest.raises(ConnectionResetError):
+        metadata._ipv4_connection(("h", 443), 12)
+
+
+def test_ipv4_connection_falls_back_when_the_host_has_no_ipv4_address(monkeypatch):
+    def no_ipv4(*a, **k):
+        raise socket.gaierror("no IPv4")
+
+    connects = []
+    monkeypatch.setattr(metadata.socket, "getaddrinfo", no_ipv4)
+    monkeypatch.setattr(metadata.socket, "create_connection",
+                        lambda addr, *a: connects.append(addr) or "sock")
+    assert metadata._ipv4_connection(("v6only.example", 443), 12) == "sock"
+    assert connects == [("v6only.example", 443)]
+
+
+def test_http_json_connects_over_ipv4(monkeypatch):
+    used = []
+
+    def fake(address, *a):
+        used.append(address)
+        raise ConnectionResetError("stop before any network")
+
+    monkeypatch.setattr(metadata, "_ipv4_connection", fake)
+    assert metadata._http_json("https://api.themoviedb.org/3/configuration") is None
+    assert used == [("api.themoviedb.org", 443)]

@@ -144,6 +144,10 @@ to `.env`** and fill in one of:
 
 `.env` is gitignored, so your key stays local. **Restart the app** after editing it.
 
+TMDB and TheTVDB lookups connect over **IPv4 only**. On this PC, IPv6 connections
+to TMDB were reset about half the time (Themed Playlists then said "TMDB
+unavailable"), while IPv4 never failed.
+
 `.env` can also set `MUSIC_DIR=C:\path\to\your\Music` to pre-fill the folder box
 on the Music Duplicates page.
 

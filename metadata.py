@@ -24,8 +24,10 @@ used (TMDB wins if both are set). Pure stdlib HTTP so Flask stays the only dep.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import socket
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -92,6 +94,39 @@ def validate_episode(show_name: str, season: int, episode: int) -> dict | None:
 # Shared HTTP helpers
 # ---------------------------------------------------------------------------
 
+def _ipv4_connection(address: tuple[str, int], timeout, source_address=None) -> socket.socket:
+    """Connect over IPv4 only. On this PC, IPv6 connections to TMDB's servers are
+    reset about half the time while IPv4 never fails, so lookups stick to IPv4.
+    A host with no IPv4 address falls back to the normal (dual-stack) connect."""
+    host, port = address
+    try:
+        infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+    except socket.gaierror:
+        return socket.create_connection(address, timeout, source_address)
+    err: OSError = OSError(f"No IPv4 address for {host}")
+    for *_, sockaddr in infos:
+        try:
+            return socket.create_connection(sockaddr[:2], timeout, source_address)
+        except OSError as e:
+            err = e
+    raise err
+
+
+class _IPv4HTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        # Looked up at connect time, so tests can swap _ipv4_connection.
+        self._create_connection = lambda *args: _ipv4_connection(*args)
+
+
+class _IPv4HTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_IPv4HTTPSConnection, req, context=self._context)
+
+
+_OPENER = urllib.request.build_opener(_IPv4HTTPSHandler)
+
+
 def _http_json(url: str, *, headers: dict | None = None,
                data: bytes | None = None) -> dict | None:
     if not url.startswith("https://"):
@@ -101,7 +136,7 @@ def _http_json(url: str, *, headers: dict | None = None,
         req.add_header("Content-Type", "application/json")
     try:
         # bandit B310 (url scheme) is safe here: https-only is checked above.
-        with urllib.request.urlopen(req, timeout=12) as resp:  # nosec B310
+        with _OPENER.open(req, timeout=12) as resp:  # nosec B310
             return json.load(resp)
     except (urllib.error.URLError, json.JSONDecodeError, TimeoutError, ValueError):
         return None
