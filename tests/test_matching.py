@@ -164,3 +164,68 @@ def test_find_words_plurals():
     assert find_words("New Year's Eves", ["new year's eve"]) == ["new year's eve"]
     assert find_words("Pumpkinhead", ["pumpkin"]) == []
     assert find_words("witchcraft", ["witch"]) == []
+
+
+# --- inside longer words, accents, hint words, Christmas series -------------
+
+CHRISTMAS = Theme(name="Christmas", words=["christmas", "santa", "north pole", "reindeer"],
+                  tmdb_keywords=["christmas"], hint_words=["holiday", "december", "noel"])
+
+
+def test_long_words_match_inside_longer_words():
+    assert find_words("Ludachristmas", ["christmas"]) == ["christmas"]
+    assert find_words("At Christmastime, Bill is sad", ["christmas"]) == ["christmas"]
+    assert find_words("Halloweentown", ["halloween"]) == ["halloween"]
+
+
+def test_short_words_still_need_a_whole_word():
+    assert find_words("Santa Monica? no: Santana", ["santa"]) == ["santa"]
+    assert find_words("Santana plays", ["santa"]) == []
+    assert find_words("Eastern Promises", ["easter"]) == []
+    assert find_words("Pumpkinhead", ["pumpkin"]) == []
+
+
+def test_accents_are_ignored():
+    assert find_words("Noël", ["noel"]) == ["noel"]
+    assert find_words("A Noel party", ["noël"]) == ["noël"]
+
+
+def test_movie_hint_only_is_possible_unticked():
+    c = match_movie(movie(summary="A holiday at grandma's."), CHRISTMAS, set())
+    assert (c.tier, c.ticked) == ("possible", False)
+    assert c.reasons == ['hint: "holiday"']
+
+
+def test_movie_hint_is_listed_after_real_hits():
+    c = match_movie(movie(title="Christmas in December"), CHRISTMAS, set())
+    assert (c.tier, c.ticked) == ("strong", True)
+    assert c.reasons == ['title: "christmas"', 'hint: "december"']
+
+
+def test_episode_hint_only_is_possible_unticked():
+    out = match_show(show(), [ep("e1", title="Noël"), ep("e2", summary="Nothing festive.")],
+                     CHRISTMAS, set())
+    assert [(c.key, c.tier, c.ticked, c.reasons) for c in out] == [
+        ("e1", "possible", False, ['hint: "noel"'])]
+
+
+def test_show_level_hints_do_not_fan_out():
+    out = match_show(show(summary="A holiday sitcom."), [ep("e1")], CHRISTMAS, set())
+    assert out == []
+
+
+def test_christmas_series_is_ticked_when_tmdb_and_its_own_words_agree():
+    s = show(title="Merry Happy Whatever", summary="A family at Christmas.", tmdb_id=9)
+    out = match_show(s, [ep("e1"), ep("e2", episode=2)], CHRISTMAS, {9})
+    assert all(c.tier == "show" and c.ticked for c in out)
+    assert out[0].reasons == ["show TMDB: christmas", 'show summary: "christmas"']
+
+
+def test_tmdb_only_show_stays_unticked():
+    out = match_show(show(tmdb_id=9), [ep("e1")], CHRISTMAS, {9})
+    assert (out[0].tier, out[0].ticked) == ("show", False)
+
+
+def test_show_words_without_tmdb_stay_unticked():
+    out = match_show(show(summary="Mr. Roper plays Santa."), [ep("e1")], CHRISTMAS, set())
+    assert (out[0].tier, out[0].ticked) == ("show", False)

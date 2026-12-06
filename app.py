@@ -138,6 +138,7 @@ def api_playlists_theme_save():
         words=list(data.get("words") or []),
         tmdb_keywords=list(data.get("tmdb_keywords") or []),
         exclude_words=list(data.get("exclude_words") or []),
+        hint_words=list(data.get("hint_words") or []),
     )
     try:
         themes_mod.save_user_theme(theme)

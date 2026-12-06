@@ -213,7 +213,16 @@ the libraries you choose. The page talks to your Plex server, so it needs
    - **Movies:** title, genre and tag hits start ticked; description-only hits
      start unticked.
    - **TV:** episodes whose own title or description matches start ticked. Whole
-     shows matched only at show level start unticked.
+     shows matched only at show level start unticked, unless TMDB tags the show
+     *and* its own title or description has a theme word (a Christmas series
+     like Merry Happy Whatever): then every episode starts ticked.
+   - **Maybe words** (Christmas: holiday, December, noel, nativity): a hit on
+     one of these alone shows the item as "possible", unticked, so "Homeless
+     for the Holidays" turns up without Thanksgiving episodes being added.
+   - **Matching:** accents are ignored ("Noël" matches "noel"), and search words
+     of 8+ letters also match inside longer words ("Ludachristmas",
+     "Christmastime"). Shorter ones must be whole words, so "santa" skips
+     "Santana" and "easter" skips "Eastern".
    - **Exclude words:** a theme's exclude words drop a movie, an episode, or a
      whole show.
 4. **Create / update.** If a playlist with that name already exists, new

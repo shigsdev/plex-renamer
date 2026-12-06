@@ -412,9 +412,11 @@ def test_playlists_theme_save_and_reject(client, tmp_path, monkeypatch):
     assert "Halloween" in names
 
     r = client.post("/api/playlists/themes", json={
-        "name": "Super Bowl", "words": ["super bowl"], "tmdb_keywords": [], "exclude_words": []})
+        "name": "Super Bowl", "words": ["super bowl"], "tmdb_keywords": [], "exclude_words": [],
+        "hint_words": ["february"]})
     assert r.get_json() == {"ok": True}
     assert themes_mod.get_theme("super bowl").words == ["super bowl"]
+    assert themes_mod.get_theme("super bowl").hint_words == ["february"]
 
     r = client.post("/api/playlists/themes", json={"name": "Empty", "words": []})
     assert r.status_code == 400 and "at least one" in r.get_json()["error"]
