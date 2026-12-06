@@ -92,6 +92,7 @@ function openEditor(theme) {
   $("#tWords").value = theme ? theme.words.join("\n") : "";
   $("#tTags").value = theme ? theme.tmdb_keywords.join("\n") : "";
   $("#tExclude").value = theme ? theme.exclude_words.join("\n") : "";
+  $("#tHints").value = theme ? (theme.hint_words || []).join("\n") : "";
   $("#deleteTheme").classList.toggle("hidden", !theme || theme.builtin);
   $("#themeEditor").classList.remove("hidden");
 }
@@ -105,6 +106,7 @@ $("#saveTheme").addEventListener("click", async () => {
   const body = {
     name: $("#tName").value.trim(), words: lines($("#tWords").value),
     tmdb_keywords: lines($("#tTags").value), exclude_words: lines($("#tExclude").value),
+    hint_words: lines($("#tHints").value),
   };
   const r = await fetch("/api/playlists/themes", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),

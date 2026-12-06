@@ -24,6 +24,8 @@ class Theme:
     words: list[str]
     tmdb_keywords: list[str]
     exclude_words: list[str] = field(default_factory=list)
+    # "Maybe" words: a hit alone is shown as possible, unticked (e.g. "holiday").
+    hint_words: list[str] = field(default_factory=list)
     builtin: bool = False
 
     def to_dict(self) -> dict:
@@ -56,6 +58,7 @@ def _from_dict(d: dict, builtin: bool) -> Theme:
         words=_clean(d.get("words")),
         tmdb_keywords=_clean(d.get("tmdb_keywords")),
         exclude_words=_clean(d.get("exclude_words")),
+        hint_words=_clean(d.get("hint_words")),
         builtin=builtin,
     )
 

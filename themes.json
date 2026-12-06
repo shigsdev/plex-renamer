@@ -11,7 +11,8 @@
     "words": ["christmas", "xmas", "santa", "santa claus", "north pole", "grinch", "nutcracker",
               "mistletoe", "reindeer", "yuletide", "christmas eve"],
     "tmdb_keywords": ["christmas", "santa claus", "christmas party"],
-    "exclude_words": []
+    "exclude_words": [],
+    "hint_words": ["holiday", "december", "noel", "nativity"]
   },
   {
     "name": "Thanksgiving",

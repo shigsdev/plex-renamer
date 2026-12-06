@@ -76,4 +76,14 @@ def test_missing_user_file_is_fine(user_file):
 def test_to_dict_round_trip():
     d = themes.get_theme("Christmas").to_dict()
     assert d["name"] == "Christmas" and d["builtin"] is True
-    assert set(d) == {"name", "words", "tmdb_keywords", "exclude_words", "builtin"}
+    assert set(d) == {"name", "words", "tmdb_keywords", "exclude_words", "hint_words", "builtin"}
+
+
+def test_christmas_has_hint_words():
+    assert {"holiday", "december", "noel"} <= set(themes.get_theme("Christmas").hint_words)
+
+
+def test_hint_words_are_saved_and_cleaned():
+    themes.save_user_theme(Theme(name="Winter", words=["snow"], tmdb_keywords=[],
+                                 hint_words=[" Cold ", "cold", ""]))
+    assert themes.get_theme("winter").hint_words == ["Cold"]
